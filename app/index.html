@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Marlene Leads</title>
+<meta name="theme-color" content="#1a4a2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #f0f2f0; --surface: #fff; --surface2: #f5f7f5; --border: #dde3dd;
+    --green: #1a4a2e; --green2: #1a5c45; --accent: #4caf82;
+    --text: #1a2e1a; --muted: #6b7e6b;
+    --novo: #2a7a5c; --contatado: #1a6aa0; --negociando: #b08020; --fechado: #5a3a9a; --perdido: #c0392b;
+    --wa: #1fa855; --radius: 14px;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body { font-family: 'DM Sans', system-ui, sans-serif; background: var(--bg); color: var(--text); font-size: 15px; }
+  button { font-family: inherit; cursor: pointer; border: 0; }
+  input, select, textarea { font-family: inherit; font-size: 16px; }
+  .hidden { display: none !important; }
+
+  /* Login */
+  #login { min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 32px 24px; background: var(--green); color: #fff; }
+  #login h1 { font-family: 'DM Serif Display', serif; font-weight: 400; font-size: 32px; margin-bottom: 4px; }
+  #login p { opacity: .7; margin-bottom: 28px; }
+  #login input { width: 100%; padding: 14px; border-radius: 10px; border: 0; margin-bottom: 12px; }
+  #login button { width: 100%; padding: 15px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; }
+  #login-erro { color: #ffb4a8; margin-top: 12px; min-height: 20px; font-size: 14px; }
+
+  /* Topo */
+  header { position: sticky; top: 0; z-index: 5; background: var(--green); color: #fff; padding: 14px 16px 12px; padding-top: calc(14px + env(safe-area-inset-top, 0px)); display: flex; align-items: center; gap: 10px; }
+  header h1 { font-family: 'DM Serif Display', serif; font-weight: 400; font-size: 21px; flex: 1; }
+  header .sub { font-size: 12px; opacity: .65; font-family: 'DM Sans'; }
+  .icon-btn { background: rgba(255,255,255,.12); color: #fff; width: 38px; height: 38px; border-radius: 10px; font-size: 17px; }
+  #offline { background: #fff4d6; color: #7a5a00; font-size: 13px; padding: 8px 16px; }
+
+  main { padding: 12px 12px calc(90px + var(--safe-b)); }
+  .secao { margin: 14px 4px 8px; display: flex; align-items: baseline; gap: 8px; }
+  .secao h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+  .secao .n { background: var(--green2); color: #fff; font-size: 12px; border-radius: 10px; padding: 1px 8px; font-weight: 600; }
+  .vazio { color: var(--muted); font-size: 14px; padding: 10px 6px 4px; }
+
+  /* Cartão de lead */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 10px; }
+  .card .top { display: flex; align-items: flex-start; gap: 8px; }
+  .card .nome { font-weight: 600; font-size: 16px; flex: 1; word-break: break-word; }
+  .card .quando { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .card .quando.quente { color: var(--perdido); font-weight: 600; }
+  .card .meta { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .card .resp { font-size: 13px; margin-top: 8px; background: var(--surface2); border-radius: 8px; padding: 8px 10px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .card .acoes { display: flex; gap: 8px; margin-top: 12px; }
+  .card .acoes button { flex: 1; padding: 12px; border-radius: 10px; font-weight: 600; font-size: 15px; }
+  .b-wa { background: var(--wa); color: #fff; }
+  .b-tel { background: var(--surface2); color: var(--text); border: 1px solid var(--border) !important; }
+  .b-mais { flex: 0 0 48px !important; background: var(--surface2); color: var(--muted); border: 1px solid var(--border) !important; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; color: #fff; vertical-align: middle; }
+  .s-novo { background: var(--novo); } .s-contatado { background: var(--contatado); } .s-negociando { background: var(--negociando); }
+  .s-fechado { background: var(--fechado); } .s-perdido { background: var(--perdido); }
+
+  /* Busca */
+  .busca { display: flex; gap: 8px; margin: 4px 0 10px; }
+  .busca input, .busca select { flex: 1; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: #fff; min-width: 0; }
+  .busca select { flex: 0 0 42%; font-size: 14px; }
+
+  /* Abas */
+  nav { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--border); display: flex; padding-bottom: var(--safe-b); z-index: 6; }
+  nav button { flex: 1; background: none; padding: 12px 0 10px; color: var(--muted); font-size: 13px; font-weight: 500; }
+  nav button .ic { display: block; font-size: 20px; margin-bottom: 2px; }
+  nav button.on { color: var(--green2); font-weight: 600; }
+
+  /* Folha "Como foi?" */
+  #veu { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
+  #folha { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: #fff; border-radius: 18px 18px 0 0; padding: 18px 16px calc(18px + var(--safe-b)); max-height: 88vh; overflow-y: auto; }
+  #folha h3 { font-size: 18px; } #folha .sub { color: var(--muted); font-size: 13px; margin: 2px 0 14px; }
+  .opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .opcoes button { padding: 14px 10px; border-radius: 12px; font-weight: 600; font-size: 14px; background: var(--surface2); border: 2px solid var(--border) !important; color: var(--text); text-align: left; }
+  .opcoes button small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .opcoes button.on { border-color: var(--green2) !important; background: #e6f2ec; }
+  .opcoes .full { grid-column: 1 / -1; }
+  .rotulo { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; margin: 14px 0 6px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button { padding: 8px 12px; border-radius: 20px; background: var(--surface2); border: 1px solid var(--border) !important; font-size: 14px; color: var(--text); }
+  .chips button.on { background: var(--green2); color: #fff; border-color: var(--green2) !important; }
+  #folha textarea { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 10px; min-height: 64px; }
+  .salvar { width: 100%; margin-top: 14px; padding: 15px; border-radius: 12px; background: var(--green2); color: #fff; font-size: 16px; font-weight: 600; }
+  .salvar:disabled { opacity: .45; }
+  .historico { font-size: 13px; background: var(--surface2); border-radius: 10px; padding: 10px; white-space: pre-wrap; line-height: 1.45; max-height: 180px; overflow-y: auto; }
+  .linha-acoes { display: flex; gap: 8px; margin-bottom: 4px; }
+  .linha-acoes button { flex: 1; padding: 12px; border-radius: 10px; font-weight: 600; }
+
+  #toast { position: fixed; left: 12px; right: 12px; bottom: calc(80px + var(--safe-b)); background: var(--text); color: #fff; padding: 12px 14px; border-radius: 12px; z-index: 30; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<section id="login" class="hidden">
+  <h1>Marlene Leads</h1>
+  <p>Entre com o mesmo e-mail e senha do painel.</p>
+  <input id="l-email" type="email" placeholder="E-mail" autocomplete="username">
+  <input id="l-senha" type="password" placeholder="Senha" autocomplete="current-password">
+  <button id="l-entrar">Entrar</button>
+  <div id="login-erro"></div>
+</section>
+
+<!-- APP -->
+<section id="app" class="hidden">
+  <header>
+    <h1>Leads <span class="sub" id="h-sub"></span></h1>
+    <button class="icon-btn" id="b-atualizar" title="Atualizar">⟳</button>
+    <button class="icon-btn" id="b-sair" title="Sair" style="width:auto;padding:0 12px;font-size:13px">Sair</button>
+  </header>
+  <div id="offline" class="hidden"></div>
+
+  <main>
+    <div id="aba-hoje">
+      <div class="secao"><h2>Novos sem contato</h2><span class="n" id="n-novos">0</span></div>
+      <div id="l-novos"></div>
+      <div class="secao"><h2>Retornar hoje</h2><span class="n" id="n-retorno">0</span></div>
+      <div id="l-retorno"></div>
+      <div class="secao"><h2>Em negociação</h2><span class="n" id="n-neg">0</span></div>
+      <div id="l-neg"></div>
+    </div>
+    <div id="aba-todos" class="hidden">
+      <div class="busca">
+        <input id="q" type="search" placeholder="Nome ou telefone">
+        <select id="f-emp"><option value="">Todos</option></select>
+      </div>
+      <div id="l-todos"></div>
+    </div>
+  </main>
+
+  <nav>
+    <button id="t-hoje" class="on"><span class="ic">☀</span>Hoje</button>
+    <button id="t-todos"><span class="ic">☰</span>Todos</button>
+  </nav>
+</section>
+
+<div id="veu" class="hidden"></div>
+<div id="folha" class="hidden"></div>
+<div id="toast" class="hidden"></div>
+
+<script>
+const SUPABASE_URL = 'https://rpilvdcjmvudhskfxiio.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_gt7rHR_3azIZ2E-0Ar3v_Q_x3g2cL9F';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const CAMPOS = 'id,nome,telefone,campanha,empreendimento,status,observacao,origem,created_at,ultimo_contato,tentativas,proximo_contato';
+const FECHADOS = ['fechado', 'perdido'];
+const ROTULO = { novo: 'Novo', contatado: 'Contatado', negociando: 'Negociando', fechado: 'Fechado', perdido: 'Perdido' };
+
+let leads = [];
+let usuario = { email: '', nome: '' };
+let aba = 'hoje';
+
+// ---------- utilidades ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function lsGet(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+// Data de hoje no fuso de Goiânia, em AAAA-MM-DD
+function hojeISO(addDias = 0) {
+  const d = new Date(Date.now() + addDias * 86400000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
+}
+
+function tempoDesde(iso) {
+  if (!iso) return '';
+  const min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `há ${h}h`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? 'há 1 dia' : `há ${d} dias`;
+}
+
+function digitosTel(t) {
+  let d = String(t || '').replace(/\D/g, '');
+  if (d.length === 10 || d.length === 11) d = '55' + d;
+  return d;
+}
+
+function primeiroNome(n) { return String(n || '').trim().split(/\s+/)[0] || ''; }
+
+// Separa as respostas do histórico de atendimento dentro de "observacao"
+function partesObs(obs) {
+  const txt = String(obs || '');
+  const linhas = txt.split('\n');
+  const hist = linhas.filter((l) => /^\[\d{2}\/\d{2}/.test(l));
+  let resto = linhas.filter((l) => !/^\[\d{2}\/\d{2}/.test(l)).join(' ').trim();
+  if (/^Importado da Central de Leads/.test(resto)) resto = 'Lead importado da Meta (sem as respostas do formulário).';
+  return { respostas: resto, historico: hist };
+}
+
+function toast(msg, ms = 2600) {
+  const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms);
+}
+
+// ---------- login ----------
+async function iniciar() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) entrouComo(session.user);
+  else if (lsGet('cache_leads', null) && !navigator.onLine) mostrarApp(true);
+  else mostrarLogin();
+}
+
+function mostrarLogin() { $('login').classList.remove('hidden'); $('app').classList.add('hidden'); }
+
+$('l-entrar').onclick = async () => {
+  $('login-erro').textContent = '';
+  const email = $('l-email').value.trim(), password = $('l-senha').value;
+  if (!email || !password) { $('login-erro').textContent = 'Preencha e-mail e senha.'; return; }
+  $('l-entrar').disabled = true;
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  $('l-entrar').disabled = false;
+  if (error) { $('login-erro').textContent = 'E-mail ou senha incorretos.'; return; }
+  entrouComo(data.user);
+};
+
+$('b-sair').onclick = async () => {
+  await sb.auth.signOut(); lsDel('cache_leads'); lsDel('pendente'); leads = []; mostrarLogin();
+};
+
+async function entrouComo(user) {
+  usuario.email = user.email || '';
+  usuario.nome = primeiroNome(lsGet('meu_nome', '')) || primeiroNome(usuario.email.split('@')[0]);
+  try {
+    const { data } = await sb.from('perfis').select('nome').eq('id', user.id).maybeSingle();
+    if (data && data.nome) { usuario.nome = primeiroNome(data.nome); lsSet('meu_nome', data.nome); }
+  } catch (e) {}
+  mostrarApp(false);
+}
+
+function mostrarApp(soCache) {
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  leads = lsGet('cache_leads', { itens: [] }).itens || [];
+  render();
+  if (!soCache) { carregar(); escutarNovos(); }
+}
+
+// ---------- dados ----------
+async function carregar() {
+  if (!navigator.onLine) { avisoOffline(); return; }
+  const { data, error } = await sb.from('leads').select(CAMPOS).order('created_at', { ascending: false }).limit(1000);
+  if (error) {
+    if (/JWT|auth/i.test(error.message)) { mostrarLogin(); return; }
+    toast('Não consegui atualizar a lista.'); avisoOffline(); return;
+  }
+  leads = data || [];
+  lsSet('cache_leads', { em: new Date().toISOString(), itens: leads });
+  $('offline').classList.add('hidden');
+  render();
+}
+
+function avisoOffline() {
+  const c = lsGet('cache_leads', null);
+  const quando = c && c.em ? new Date(c.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  $('offline').textContent = `Sem conexão — mostrando a lista de ${quando}.`;
+  $('offline').classList.remove('hidden');
+}
+
+let canal;
+function escutarNovos() {
+  if (canal) return;
+  canal = sb.channel('app-leads')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'leads' }, (p) => {
+      if (leads.find((l) => l.id === p.new.id)) return;
+      leads.unshift(p.new); render(); toast(`Novo lead: ${p.new.nome || 'sem nome'}`, 4000);
+      if (navigator.vibrate) navigator.vibrate(200);
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'leads' }, (p) => {
+      const i = leads.findIndex((l) => l.id === p.new.id);
+      if (i >= 0) { leads[i] = { ...leads[i], ...p.new }; render(); }
+    })
+    .subscribe();
+}
+
+window.addEventListener('online', carregar);
+window.addEventListener('offline', avisoOffline);
+$('b-atualizar').onclick = () => { carregar(); toast('Atualizando…', 1200); };
+
+// ---------- telas ----------
+function render() {
+  const hoje = hojeISO();
+  const ativos = leads.filter((l) => !FECHADOS.includes(l.status));
+  const retorno = ativos.filter((l) => l.proximo_contato && l.proximo_contato <= hoje)
+    .sort((a, b) => (a.proximo_contato > b.proximo_contato ? 1 : -1));
+  const idsRet = new Set(retorno.map((l) => l.id));
+  const novos = ativos.filter((l) => (l.status || 'novo') === 'novo' && !(l.tentativas > 0) && !idsRet.has(l.id));
+  const neg = ativos.filter((l) => l.status === 'negociando' && !idsRet.has(l.id));
+
+  $('n-novos').textContent = novos.length; $('n-retorno').textContent = retorno.length; $('n-neg').textContent = neg.length;
+  $('l-novos').innerHTML = novos.map(cartao).join('') || '<div class="vazio">Nenhum lead novo esperando. 👏</div>';
+  $('l-retorno').innerHTML = retorno.map(cartao).join('') || '<div class="vazio">Nada para retornar hoje.</div>';
+  $('l-neg').innerHTML = neg.map(cartao).join('') || '<div class="vazio">Nenhuma negociação em andamento.</div>';
+  $('h-sub').textContent = usuario.nome ? `· ${usuario.nome}` : '';
+
+  // filtro de empreendimento
+  const emps = [...new Set(leads.map((l) => l.empreendimento || l.campanha).filter(Boolean))].sort();
+  const sel = $('f-emp'), atual = sel.value;
+  sel.innerHTML = '<option value="">Todos</option>' + emps.map((e) => `<option${e === atual ? ' selected' : ''}>${esc(e)}</option>`).join('');
+  renderTodos();
+}
+
+function renderTodos() {
+  const q = $('q').value.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+  const emp = $('f-emp').value;
+  const lista = leads.filter((l) => {
+    if (emp && (l.empreendimento || l.campanha) !== emp) return false;
+    if (!q) return true;
+    return String(l.nome || '').toLowerCase().includes(q) || (qd.length >= 3 && String(l.telefone || '').replace(/\D/g, '').includes(qd));
+  }).slice(0, 200);
+  $('l-todos').innerHTML = lista.map((l) => cartao(l, true)).join('') || '<div class="vazio">Nenhum lead encontrado.</div>';
+}
+$('q').oninput = renderTodos; $('f-emp').onchange = renderTodos;
+
+function cartao(l, mostrarStatus) {
+  const st = l.status || 'novo';
+  const { respostas } = partesObs(l.observacao);
+  const quente = st === 'novo' && !(l.tentativas > 0) && (Date.now() - new Date(l.created_at)) < 2 * 3600000;
+  const info = [l.empreendimento || l.campanha, l.tentativas > 0 ? `${l.tentativas} tentativa${l.tentativas > 1 ? 's' : ''}` : '', l.ultimo_contato ? `último contato ${tempoDesde(l.ultimo_contato)}` : '']
+    .filter(Boolean).join(' · ');
+  const temTel = !!digitosTel(l.telefone);
+  return `<div class="card">
+    <div class="top"><div class="nome">${esc(l.nome || 'Sem nome')} ${mostrarStatus ? `<span class="badge s-${st}">${ROTULO[st] || st}</span>` : ''}</div>
+      <div class="quando${quente ? ' quente' : ''}">${tempoDesde(l.created_at)}</div></div>
+    <div class="meta">${esc(info)}</div>
+    ${respostas ? `<div class="resp">${esc(respostas)}</div>` : ''}
+    <div class="acoes">
+      ${temTel ? `<button class="b-wa" onclick="contatar('${l.id}','wa')">WhatsApp</button>
+      <button class="b-tel" onclick="contatar('${l.id}','tel')">Ligar</button>` : '<button class="b-tel" disabled>Sem telefone</button>'}
+      <button class="b-mais" onclick="abrirFolha('${l.id}')" title="Registrar / detalhes">⋯</button>
+    </div>
+  </div>`;
+}
+
+// ---------- contato ----------
+function contatar(id, tipo) {
+  const l = leads.find((x) => x.id === id); if (!l) return;
+  const tel = digitosTel(l.telefone);
+  lsSet('pendente', { id, em: Date.now() });
+  if (tipo === 'wa') {
+    const nome = primeiroNome(l.nome);
+    const emp = l.empreendimento || l.campanha || '';
+    const txt = `Olá${nome ? ' ' + nome : ''}! Aqui é a Marlene Fontanella, corretora de imóveis. ` +
+      `Recebi seu cadastro${/alameda/i.test(emp) ? ' sobre os apartamentos em frente ao Passeio das Águas' : ''} e vou te passar as informações. Podemos conversar?`;
+    location.href = `https://wa.me/${tel}?text=${encodeURIComponent(txt)}`;
+  } else {
+    location.href = `tel:+${tel}`;
+  }
+}
+
+// Ao voltar do WhatsApp ou da ligação, pergunta "Como foi?"
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const p = lsGet('pendente', null);
+  if (p && Date.now() - p.em < 3 * 3600000 && $('folha').classList.contains('hidden')) abrirFolha(p.id, true);
+});
+
+// ---------- folha "Como foi?" ----------
+const OPCOES = [
+  { k: 'sem_resposta', t: 'Sem resposta', d: 'Tentar de novo', status: 'contatado', ret: 1 },
+  { k: 'conversando', t: 'Conversando', d: 'Em contato', status: 'contatado', ret: 2 },
+  { k: 'visita', t: 'Visita / proposta', d: 'Vai para Negociando', status: 'negociando', ret: 3 },
+  { k: 'fechou', t: 'Fechou! 🎉', d: 'Vai para Fechado', status: 'fechado', ret: null },
+  { k: 'sem_interesse', t: 'Sem interesse', d: 'Vai para Perdido', status: 'perdido', ret: null, full: true },
+];
+const RETORNOS = [{ t: 'Amanhã', d: 1 }, { t: 'Em 3 dias', d: 3 }, { t: 'Em 1 semana', d: 7 }, { t: 'Sem data', d: null }];
+let escolha = null, retorno = undefined, folhaLead = null;
+
+function abrirFolha(id, aposContato) {
+  const l = leads.find((x) => x.id === id); if (!l) { lsDel('pendente'); return; }
+  folhaLead = l; escolha = null; retorno = undefined;
+  const { respostas, historico } = partesObs(l.observacao);
+  const tel = digitosTel(l.telefone);
+  $('folha').innerHTML = `
+    <h3>${aposContato ? 'Como foi com ' : ''}${esc(l.nome || 'Sem nome')}${aposContato ? '?' : ''}</h3>
+    <div class="sub">${esc(l.empreendimento || l.campanha || '')} · ${esc(l.telefone || 'sem telefone')} · chegou ${tempoDesde(l.created_at)}</div>
+    ${!aposContato && tel ? `<div class="linha-acoes"><button class="b-wa" onclick="contatar('${l.id}','wa')">WhatsApp</button><button class="b-tel" onclick="contatar('${l.id}','tel')">Ligar</button></div>` : ''}
+    ${respostas ? `<div class="rotulo">Respostas</div><div class="historico">${esc(respostas)}</div>` : ''}
+    <div class="rotulo">${aposContato ? 'Resultado' : 'Registrar atendimento'}</div>
+    <div class="opcoes">${OPCOES.map((o) => `<button class="${o.full ? 'full' : ''}" data-k="${o.k}" onclick="escolher('${o.k}')">${o.t}<small>${o.d}</small></button>`).join('')}</div>
+    <div id="bloco-ret" class="hidden"><div class="rotulo">Retornar</div>
+      <div class="chips">${RETORNOS.map((r, i) => `<button data-i="${i}" onclick="escolherRet(${i})">${r.t}</button>`).join('')}</div></div>
+    <div class="rotulo">Anotação (opcional)</div>
+    <textarea id="nota" placeholder="Ex.: pediu simulação com FGTS"></textarea>
+    <button class="salvar" id="b-salvar" disabled onclick="salvar()">Salvar</button>
+    ${historico.length ? `<div class="rotulo">Histórico</div><div class="historico">${esc(historico.slice().reverse().join('\n'))}</div>` : ''}
+    <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="fecharFolha(true)">${aposContato ? 'Registrar depois' : 'Fechar'}</button>`;
+  $('veu').classList.remove('hidden'); $('folha').classList.remove('hidden');
+}
+
+function escolher(k) {
+  escolha = OPCOES.find((o) => o.k === k);
+  document.querySelectorAll('.opcoes button').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
+  const temRet = escolha.ret !== null;
+  $('bloco-ret').classList.toggle('hidden', !temRet);
+  if (temRet) { const i = RETORNOS.findIndex((r) => r.d === escolha.ret); escolherRet(i >= 0 ? i : 0); } else retorno = null;
+  $('b-salvar').disabled = false;
+}
+
+function escolherRet(i) {
+  retorno = RETORNOS[i].d;
+  document.querySelectorAll('.chips button').forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === i));
+}
+
+function fecharFolha(limparPendente) {
+  $('veu').classList.add('hidden'); $('folha').classList.add('hidden');
+  if (limparPendente) lsDel('pendente');
+}
+$('veu').onclick = () => fecharFolha(true);
+
+async function salvar() {
+  if (!escolha || !folhaLead) return;
+  if (!navigator.onLine) { toast('Sem conexão. Tente salvar quando a internet voltar.'); return; }
+  const l = folhaLead;
+  const agora = new Date();
+  const carimbo = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(agora).replace(',', '');
+  const nota = $('nota').value.trim().replace(/\s*\n\s*/g, ' ');
+  const linha = `[${carimbo} · ${usuario.nome || 'app'}] ${escolha.t.replace(/ 🎉/, '')}${nota ? ' — ' + nota : ''}`;
+  const upd = {
+    status: escolha.status,
+    ultimo_contato: agora.toISOString(),
+    tentativas: (l.tentativas || 0) + 1,
+    proximo_contato: retorno === null || retorno === undefined ? null : hojeISO(retorno),
+    observacao: (l.observacao ? l.observacao + '\n' : '') + linha,
+  };
+  $('b-salvar').disabled = true;
+  const { error } = await sb.from('leads').update(upd).eq('id', l.id);
+  if (error) { $('b-salvar').disabled = false; toast('Não salvou: ' + error.message); return; }
+  Object.assign(l, upd);
+  const atual = leads.find((x) => x.id === l.id); if (atual && atual !== l) Object.assign(atual, upd);
+  lsSet('cache_leads', { em: new Date().toISOString(), itens: leads });
+  fecharFolha(true); render();
+  toast(escolha.k === 'fechou' ? 'Parabéns! Venda registrada 🎉' : 'Atendimento registrado.');
+}
+
+// ---------- abas ----------
+function trocarAba(a) {
+  aba = a;
+  $('aba-hoje').classList.toggle('hidden', a !== 'hoje'); $('aba-todos').classList.toggle('hidden', a !== 'todos');
+  $('t-hoje').classList.toggle('on', a === 'hoje'); $('t-todos').classList.toggle('on', a === 'todos');
+  window.scrollTo(0, 0);
+}
+$('t-hoje').onclick = () => trocarAba('hoje'); $('t-todos').onclick = () => trocarAba('todos');
+
+// Atualiza "há X min" e a lista quando o app volta para a frente
+setInterval(() => { if (!$('app').classList.contains('hidden')) render(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('app').classList.contains('hidden')) carregar(); });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+iniciar();
+</script>
+</body>
+</html>
