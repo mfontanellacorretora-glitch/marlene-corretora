@@ -239,7 +239,10 @@ $('b-sair').onclick = async () => {
 
 async function entrouComo(user) {
   usuario.email = user.email || '';
-  usuario.nome = primeiroNome(lsGet('meu_nome', '')) || primeiroNome(usuario.email.split('@')[0]);
+  const NOMES = { 'mfontanella.corretora@gmail.com': 'Marlene', 'lennecampos@hotmail.com': 'Marlene' };
+  const local = usuario.email.split('@')[0];
+  usuario.nome = NOMES[usuario.email.toLowerCase()] || primeiroNome(lsGet('meu_nome', '')) ||
+    (/tiago/i.test(local) ? 'Tiago' : local.replace(/[^a-zà-ú].*$/i, '').replace(/^./, (c) => c.toUpperCase()));
   try {
     const { data } = await sb.from('perfis').select('nome').eq('id', user.id).maybeSingle();
     if (data && data.nome) { usuario.nome = primeiroNome(data.nome); lsSet('meu_nome', data.nome); }
@@ -306,9 +309,9 @@ function render() {
   const neg = ativos.filter((l) => l.status === 'negociando' && !idsRet.has(l.id));
 
   $('n-novos').textContent = novos.length; $('n-retorno').textContent = retorno.length; $('n-neg').textContent = neg.length;
-  $('l-novos').innerHTML = novos.map(cartao).join('') || '<div class="vazio">Nenhum lead novo esperando. 👏</div>';
-  $('l-retorno').innerHTML = retorno.map(cartao).join('') || '<div class="vazio">Nada para retornar hoje.</div>';
-  $('l-neg').innerHTML = neg.map(cartao).join('') || '<div class="vazio">Nenhuma negociação em andamento.</div>';
+  $('l-novos').innerHTML = novos.map((l) => cartao(l)).join('') || '<div class="vazio">Nenhum lead novo esperando. 👏</div>';
+  $('l-retorno').innerHTML = retorno.map((l) => cartao(l)).join('') || '<div class="vazio">Nada para retornar hoje.</div>';
+  $('l-neg').innerHTML = neg.map((l) => cartao(l)).join('') || '<div class="vazio">Nenhuma negociação em andamento.</div>';
   $('h-sub').textContent = usuario.nome ? `· ${usuario.nome}` : '';
 
   // filtro de empreendimento
