@@ -1,7 +1,7 @@
 // Service worker do app Marlene Leads
 // Guarda a "casca" do app para abrir mesmo sem internet. Os dados dos leads
 // ficam no próprio app (última lista carregada), nunca neste cache.
-const CACHE = 'marlene-leads-v2';
+const CACHE = 'marlene-leads-v3';
 const CASCA = [
   './',
   './index.html',

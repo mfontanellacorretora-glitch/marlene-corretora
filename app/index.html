@@ -99,6 +99,36 @@
   .linha-acoes { display: flex; gap: 8px; margin-bottom: 4px; }
   .linha-acoes button { flex: 1; padding: 12px; border-radius: 10px; font-weight: 600; }
 
+  /* Funil (kanban) */
+  #aba-funil { margin: 0 -12px; }
+  .funil { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; padding: 4px 12px 8px; -webkit-overflow-scrolling: touch; }
+  .col { flex: 0 0 86%; scroll-snap-align: center; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-height: 60vh; }
+  .col-h { display: flex; align-items: center; gap: 8px; margin: 2px 2px 10px; font-weight: 600; }
+  .col-h .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .col-h .n { margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 500; }
+  .mini { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; margin-bottom: 8px; }
+  .mini .nome { font-weight: 600; } .mini .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .mini .val { font-size: 12px; color: #8a6418; font-weight: 600; margin-top: 4px; }
+  .pontos { display: flex; justify-content: center; gap: 6px; margin-top: 2px; }
+  .pontos span { width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+  .pontos span.on { background: var(--green2); }
+  .stchips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .stchips button { padding: 7px 11px; border-radius: 20px; font-size: 13px; font-weight: 600; background: var(--surface2); border: 1px solid var(--border) !important; color: var(--text); }
+  .stchips button.on { color: #fff; border-color: transparent !important; }
+
+  /* Simulação */
+  .sim-campo { margin-bottom: 10px; }
+  .sim-campo label, .sim-par label { display: block; font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+  .sim-campo input, .sim-par input { width: 100%; padding: 11px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+  .sim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sim-par .dupla { display: grid; grid-template-columns: 62px 1fr; gap: 6px; }
+  .sim-total { margin: 12px 0 4px; padding: 12px; border-radius: 12px; background: #fbf5e6; }
+  .sim-total .v { font-size: 20px; font-weight: 700; color: #8a6418; }
+  .sim-total .d { font-size: 13px; margin-top: 2px; }
+  .sim-total .d.ok { color: var(--novo); } .sim-total .d.warn { color: var(--perdido); }
+  .link-btn { background: none; color: var(--green2); font-weight: 600; font-size: 14px; padding: 6px 0; text-decoration: underline; }
+  .b-sim { background: #fbf5e6; color: #8a6418; border: 1px solid #ecd9a8 !important; }
+
   #toast { position: fixed; left: 12px; right: 12px; bottom: calc(80px + var(--safe-b)); background: var(--text); color: #fff; padding: 12px 14px; border-radius: 12px; z-index: 30; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
 </style>
 </head>
@@ -132,6 +162,10 @@
       <div class="secao"><h2>Em negociação</h2><span class="n" id="n-neg">0</span></div>
       <div id="l-neg"></div>
     </div>
+    <div id="aba-funil" class="hidden">
+      <div class="funil" id="funil"></div>
+      <div class="pontos" id="pontos"></div>
+    </div>
     <div id="aba-todos" class="hidden">
       <div class="busca">
         <input id="q" type="search" placeholder="Nome ou telefone">
@@ -143,6 +177,7 @@
 
   <nav>
     <button id="t-hoje" class="on"><span class="ic">☀</span>Hoje</button>
+    <button id="t-funil"><span class="ic">▥</span>Funil</button>
     <button id="t-todos"><span class="ic">☰</span>Todos</button>
   </nav>
 </section>
@@ -156,7 +191,10 @@ const SUPABASE_URL = 'https://rpilvdcjmvudhskfxiio.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gt7rHR_3azIZ2E-0Ar3v_Q_x3g2cL9F';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const CAMPOS = 'id,nome,telefone,campanha,empreendimento,status,observacao,origem,created_at,ultimo_contato,tentativas,proximo_contato';
+const CAMPOS = 'id,nome,telefone,campanha,empreendimento,status,observacao,origem,created_at,ultimo_contato,tentativas,proximo_contato,' +
+  'valor,sinal,entrada,qtd_mensais,valor_mensais,qtd_semestrais,valor_semestrais,qtd_anuais,valor_anuais,qtd_prosoluto,valor_prosoluto,comissao_pct,comissao_valor';
+const ORDEM = ['novo', 'contatado', 'negociando', 'fechado', 'perdido'];
+const COR = { novo: 'var(--novo)', contatado: 'var(--contatado)', negociando: 'var(--negociando)', fechado: 'var(--fechado)', perdido: 'var(--perdido)' };
 const FECHADOS = ['fechado', 'perdido'];
 const ROTULO = { novo: 'Novo', contatado: 'Contatado', negociando: 'Negociando', fechado: 'Fechado', perdido: 'Perdido' };
 
@@ -319,7 +357,44 @@ function render() {
   const sel = $('f-emp'), atual = sel.value;
   sel.innerHTML = '<option value="">Todos</option>' + emps.map((e) => `<option${e === atual ? ' selected' : ''}>${esc(e)}</option>`).join('');
   renderTodos();
+  renderFunil();
 }
+
+// ---------- funil (kanban) ----------
+function renderFunil() {
+  const cols = ORDEM.map((st) => {
+    const itens = leads.filter((l) => (l.status || 'novo') === st);
+    const html = itens.slice(0, 150).map((l) => `<div class="mini" onclick="abrirFolha('${l.id}')">
+        <div class="nome">${esc(l.nome || 'Sem nome')}</div>
+        <div class="meta">${esc(l.empreendimento || l.campanha || '')} · ${tempoDesde(l.created_at)}${l.tentativas > 0 ? ` · ${l.tentativas} tent.` : ''}</div>
+        ${l.valor ? `<div class="val">${brl(l.valor)}</div>` : ''}
+      </div>`).join('') + (itens.length > 150 ? `<div class="vazio">+${itens.length - 150} na aba Todos</div>` : '');
+    return `<div class="col" data-st="${st}"><div class="col-h"><span class="dot" style="background:${COR[st]}"></span>${ROTULO[st]}<span class="n">${itens.length}</span></div>
+      ${html || '<div class="vazio">Nenhum lead aqui.</div>'}</div>`;
+  });
+  const f = $('funil'), x = f.scrollLeft;
+  f.innerHTML = cols.join(''); f.scrollLeft = x;
+  $('pontos').innerHTML = ORDEM.map((_, i) => `<span${i === colAtual() ? ' class="on"' : ''}></span>`).join('');
+}
+function colAtual() {
+  const f = $('funil'); const c = f.querySelector('.col'); if (!c) return 0;
+  return Math.round(f.scrollLeft / (c.offsetWidth + 10));
+}
+$('funil').addEventListener('scroll', () => {
+  const i = colAtual();
+  document.querySelectorAll('#pontos span').forEach((p, k) => p.classList.toggle('on', k === i));
+}, { passive: true });
+
+// ---------- dinheiro ----------
+function brl(v) { return (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+function parseBRL(t) {
+  let s = String(t || '').replace(/[^\d,.-]/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, '');
+  const n = parseFloat(s); return isNaN(n) ? null : Math.round(n * 100) / 100;
+}
+function fmtCampo(v) { return v == null || v === '' ? '' : (Number(v)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
 function renderTodos() {
   const q = $('q').value.trim().toLowerCase(), qd = q.replace(/\D/g, '');
@@ -397,6 +472,9 @@ function abrirFolha(id, aposContato) {
     <div class="sub">${esc(l.empreendimento || l.campanha || '')} · ${esc(l.telefone || 'sem telefone')} · chegou ${tempoDesde(l.created_at)}</div>
     ${!aposContato && tel ? `<div class="linha-acoes"><button class="b-wa" onclick="contatar('${l.id}','wa')">WhatsApp</button><button class="b-tel" onclick="contatar('${l.id}','tel')">Ligar</button></div>` : ''}
     ${respostas ? `<div class="rotulo">Respostas</div><div class="historico">${esc(respostas)}</div>` : ''}
+    ${!aposContato ? `<div class="rotulo">Mover no funil</div>
+      <div class="stchips">${ORDEM.map((st) => `<button class="${(l.status || 'novo') === st ? 'on' : ''}" style="${(l.status || 'novo') === st ? 'background:' + COR[st] : ''}" onclick="moverStatus('${l.id}','${st}')">${ROTULO[st]}</button>`).join('')}</div>
+      <div class="linha-acoes" style="margin-top:12px"><button class="b-sim" onclick="abrirSimulacao('${l.id}')">💰 Simulação${l.valor ? ' · ' + brl(l.valor) : ''}</button></div>` : ''}
     <div class="rotulo">${aposContato ? 'Resultado' : 'Registrar atendimento'}</div>
     <div class="opcoes">${OPCOES.map((o) => `<button class="${o.full ? 'full' : ''}" data-k="${o.k}" onclick="escolher('${o.k}')">${o.t}<small>${o.d}</small></button>`).join('')}</div>
     <div id="bloco-ret" class="hidden"><div class="rotulo">Retornar</div>
@@ -454,14 +532,148 @@ async function salvar() {
   toast(escolha.k === 'fechou' ? 'Parabéns! Venda registrada 🎉' : 'Atendimento registrado.');
 }
 
+// ---------- mover status direto ----------
+function carimboAgora() {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date()).replace(',', '');
+}
+async function atualizarLead(l, upd, msg) {
+  if (!navigator.onLine) { toast('Sem conexão. Tente quando a internet voltar.'); return false; }
+  const { error } = await sb.from('leads').update(upd).eq('id', l.id);
+  if (error) { toast('Não salvou: ' + error.message); return false; }
+  Object.assign(l, upd);
+  const atual = leads.find((x) => x.id === l.id); if (atual && atual !== l) Object.assign(atual, upd);
+  lsSet('cache_leads', { em: new Date().toISOString(), itens: leads });
+  render(); if (msg) toast(msg); return true;
+}
+async function moverStatus(id, st) {
+  const l = leads.find((x) => x.id === id); if (!l || (l.status || 'novo') === st) return;
+  const linha = `[${carimboAgora()} · ${usuario.nome || 'app'}] Movido para ${ROTULO[st]}`;
+  const upd = { status: st, observacao: (l.observacao ? l.observacao + '\n' : '') + linha };
+  if (FECHADOS.includes(st)) upd.proximo_contato = null;
+  if (await atualizarLead(l, upd, `Movido para ${ROTULO[st]}.`)) abrirFolha(id);
+}
+
+// ---------- simulação do fluxo de pagamento ----------
+const PARC = [
+  { k: 'mensais', t: 'Mensais' }, { k: 'semestrais', t: 'Semestrais' },
+  { k: 'anuais', t: 'Anuais' }, { k: 'prosoluto', t: 'Pró-soluto' },
+];
+let simLead = null;
+
+function abrirSimulacao(id) {
+  const l = leads.find((x) => x.id === id); if (!l) return;
+  simLead = l;
+  const campo = (idc, rot, v) => `<div class="sim-campo"><label>${rot}</label><input id="${idc}" inputmode="decimal" placeholder="0,00" value="${fmtCampo(v)}" oninput="calcSim()" onblur="this.value=fmtCampo(parseBRL(this.value))"></div>`;
+  $('folha').innerHTML = `
+    <h3>💰 Simulação · ${esc(primeiroNome(l.nome) || 'lead')}</h3>
+    <div class="sub">${esc(l.empreendimento || l.campanha || '')}</div>
+    <div class="sim-grid">${campo('s-valor', 'Valor do imóvel (R$)', l.valor)}${campo('s-sinal', 'Sinal (R$)', l.sinal)}</div>
+    ${campo('s-entrada', 'Entrada (R$)', l.entrada)}
+    <div class="sim-grid">${PARC.map((p) => `<div class="sim-par"><label>${p.t}</label><div class="dupla">
+      <input id="s-q-${p.k}" type="number" inputmode="numeric" min="0" placeholder="Qtd" value="${l['qtd_' + p.k] ?? ''}" oninput="calcSim()">
+      <input id="s-v-${p.k}" inputmode="decimal" placeholder="R$ parcela" value="${fmtCampo(l['valor_' + p.k])}" oninput="calcSim()" onblur="this.value=fmtCampo(parseBRL(this.value))"></div></div>`).join('')}</div>
+    <div class="sim-total"><div style="font-size:12px;color:var(--muted)">Total (sinal + entrada + parcelas)</div>
+      <div class="v" id="s-total">R$ 0,00</div><div class="d" id="s-diff"></div>
+      <button class="link-btn hidden" id="s-fechar" onclick="fecharDiferenca()">Ajustar as mensais para fechar o valor</button></div>
+    <div class="sim-grid" style="margin-top:8px">
+      <div class="sim-campo"><label>Comissão (%)</label><input id="s-cpct" inputmode="decimal" placeholder="0,00" value="${l.comissao_pct ?? ''}" oninput="calcSim(true)"></div>
+      ${campo('s-cval', 'Comissão (R$)', l.comissao_valor).replace('oninput="calcSim()"', '')}</div>
+    <button class="salvar" onclick="salvarSim()">Salvar no lead</button>
+    <button class="salvar" style="background:var(--wa)" onclick="enviarSim()">Enviar ao cliente pelo WhatsApp</button>
+    <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="abrirFolha('${l.id}')">Voltar</button>`;
+  $('veu').classList.remove('hidden'); $('folha').classList.remove('hidden');
+  calcSim();
+}
+
+function lerSim() {
+  const v = (id) => parseBRL($(id).value);
+  const d = { valor: v('s-valor'), sinal: v('s-sinal'), entrada: v('s-entrada'), comissao_valor: v('s-cval') };
+  PARC.forEach((p) => {
+    const q = parseInt($('s-q-' + p.k).value, 10);
+    d['qtd_' + p.k] = isNaN(q) || q <= 0 ? null : q;
+    d['valor_' + p.k] = v('s-v-' + p.k);
+  });
+  const pct = parseFloat(String($('s-cpct').value).replace(',', '.'));
+  d.comissao_pct = isNaN(pct) ? null : pct;
+  return d;
+}
+
+function totalSim(d, semMensais) {
+  let t = (d.sinal || 0) + (d.entrada || 0);
+  PARC.forEach((p) => { if (semMensais && p.k === 'mensais') return; t += (d['qtd_' + p.k] || 0) * (d['valor_' + p.k] || 0); });
+  return Math.round(t * 100) / 100;
+}
+
+function calcSim(daComissao) {
+  const d = lerSim();
+  const t = totalSim(d);
+  $('s-total').textContent = brl(t);
+  const el = $('s-diff');
+  const podeFechar = d.valor && d.qtd_mensais;
+  if (!d.valor) { el.textContent = ''; el.className = 'd'; $('s-fechar').classList.add('hidden'); }
+  else {
+    const diff = Math.round((t - d.valor) * 100) / 100;
+    if (Math.abs(diff) < 0.01) { el.textContent = '✓ bate com o valor do imóvel'; el.className = 'd ok'; $('s-fechar').classList.add('hidden'); }
+    else {
+      el.textContent = diff < 0 ? `Faltam ${brl(-diff)} para o valor do imóvel` : `Passou ${brl(diff)} do valor do imóvel`;
+      el.className = 'd warn'; $('s-fechar').classList.toggle('hidden', !podeFechar);
+    }
+  }
+  if (daComissao && d.valor && d.comissao_pct != null) $('s-cval').value = fmtCampo(Math.round(d.valor * d.comissao_pct) / 100);
+}
+
+// Calcula o valor da parcela mensal que faz o total bater com o valor do imóvel
+function fecharDiferenca() {
+  const d = lerSim(); if (!d.valor || !d.qtd_mensais) return;
+  const resto = d.valor - totalSim(d, true);
+  if (resto <= 0) { toast('Sinal, entrada e demais parcelas já cobrem o valor.'); return; }
+  $('s-v-mensais').value = fmtCampo(Math.round((resto / d.qtd_mensais) * 100) / 100);
+  calcSim();
+  const sobra = Math.round((totalSim(lerSim()) - d.valor) * 100) / 100;
+  if (Math.abs(sobra) >= 0.01) toast(`Arredondamento de ${brl(sobra)} — ajuste o sinal ou a entrada se precisar.`, 3500);
+}
+
+async function salvarSim() {
+  const l = simLead; if (!l) return;
+  const d = lerSim();
+  const upd = { ...d };
+  let msg = 'Simulação salva.';
+  if (!['negociando', 'fechado'].includes(l.status)) { upd.status = 'negociando'; msg = 'Simulação salva e lead movido para Negociando.'; }
+  const resumo = d.valor ? `${brl(d.valor)}` : 'sem valor';
+  upd.observacao = (l.observacao ? l.observacao + '\n' : '') + `[${carimboAgora()} · ${usuario.nome || 'app'}] Simulação salva (${resumo})`;
+  if (await atualizarLead(l, upd, msg)) abrirFolha(l.id);
+}
+
+function textoSim(l, d) {
+  const n = primeiroNome(l.nome);
+  const linhas = [`Olá${n ? ' ' + n : ''}! Segue a simulação de pagamento que conversamos:`, ''];
+  if (d.valor) linhas.push(`🏠 Valor do imóvel: ${brl(d.valor)}`);
+  if (d.sinal) linhas.push(`✍️ Sinal: ${brl(d.sinal)}`);
+  if (d.entrada) linhas.push(`💵 Entrada: ${brl(d.entrada)}`);
+  PARC.forEach((p) => {
+    const q = d['qtd_' + p.k], v = d['valor_' + p.k];
+    if (q && v) linhas.push(`📅 ${p.t}: ${q}x de ${brl(v)}`);
+  });
+  linhas.push('', 'Valores sujeitos a confirmação da construtora e a aprovação do financiamento.', '', 'Marlene Fontanella · Corretora de Imóveis');
+  return linhas.join('\n');
+}
+
+function enviarSim() {
+  const l = simLead; if (!l) return;
+  const d = lerSim();
+  if (!d.valor && !d.entrada && !d.qtd_mensais) { toast('Preencha a simulação antes de enviar.'); return; }
+  const tel = digitosTel(l.telefone);
+  if (!tel) { toast('Este lead não tem telefone.'); return; }
+  location.href = `https://wa.me/${tel}?text=${encodeURIComponent(textoSim(l, d))}`;
+}
+
 // ---------- abas ----------
 function trocarAba(a) {
   aba = a;
-  $('aba-hoje').classList.toggle('hidden', a !== 'hoje'); $('aba-todos').classList.toggle('hidden', a !== 'todos');
-  $('t-hoje').classList.toggle('on', a === 'hoje'); $('t-todos').classList.toggle('on', a === 'todos');
+  ['hoje', 'funil', 'todos'].forEach((k) => { $('aba-' + k).classList.toggle('hidden', a !== k); $('t-' + k).classList.toggle('on', a === k); });
   window.scrollTo(0, 0);
 }
-$('t-hoje').onclick = () => trocarAba('hoje'); $('t-todos').onclick = () => trocarAba('todos');
+$('t-hoje').onclick = () => trocarAba('hoje'); $('t-funil').onclick = () => trocarAba('funil'); $('t-todos').onclick = () => trocarAba('todos');
 
 // Atualiza "há X min" e a lista quando o app volta para a frente
 setInterval(() => { if (!$('app').classList.contains('hidden')) render(); }, 60000);
