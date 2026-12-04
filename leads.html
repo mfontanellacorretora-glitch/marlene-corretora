@@ -1195,6 +1195,11 @@
           </div>
 
           <div class="modal-field">
+            <label>Financiamento bancário (R$)</label>
+            <input type="text" id="fluxo-financiamento" placeholder="0,00" inputmode="numeric" oninput="maskCurrencyInput(this); calcFluxoTotal();">
+          </div>
+
+          <div class="modal-field">
             <label>Entrada (R$)</label>
             <input type="text" id="fluxo-entrada" placeholder="0,00" inputmode="numeric" oninput="maskCurrencyInput(this); calcFluxoTotal();">
           </div>
@@ -1231,7 +1236,7 @@
           </div>
 
           <div class="fluxo-total-row">
-            <span class="fluxo-total-label">Total calculado (Sinal + Entrada + Parcelas)</span>
+            <span class="fluxo-total-label">Total calculado (Financiamento + Sinal + Entrada + Parcelas)</span>
             <span>
               <span class="fluxo-total-value" id="fluxo-total-display">R$ 0,00</span>
               <span class="fluxo-total-diff" id="fluxo-total-diff"></span>
@@ -1622,6 +1627,7 @@ function openModal(id) {
   document.getElementById('modal-obs').value = lead.observacao || '';
 
   setCurrencyValue('fluxo-valor', lead.valor);
+  setCurrencyValue('fluxo-financiamento', lead.financiamento);
   setCurrencyValue('fluxo-entrada', lead.entrada);
   setCurrencyValue('fluxo-sinal', lead.sinal);
   document.getElementById('fluxo-qtd-mensais').value = lead.qtd_mensais ?? '';
@@ -1707,7 +1713,8 @@ function calcFluxoTotal() {
     totalParcelas += qtd * valor;
   });
 
-  const total = sinal + entrada + totalParcelas;
+  const financiamento = parseCurrency(document.getElementById('fluxo-financiamento').value) || 0;
+  const total = financiamento + sinal + entrada + totalParcelas;
   document.getElementById('fluxo-total-display').textContent = formatBRL(total);
 
   const diffEl = document.getElementById('fluxo-total-diff');
@@ -1739,6 +1746,7 @@ async function saveLead() {
   const updateData = { status, observacao: obs, tipo_interesse: tipoInteresse };
   if (status === 'negociando' || status === 'fechado') {
     updateData.valor = parseCurrency(document.getElementById('fluxo-valor').value);
+    updateData.financiamento = parseCurrency(document.getElementById('fluxo-financiamento').value);
     updateData.entrada = parseCurrency(document.getElementById('fluxo-entrada').value);
     updateData.sinal = parseCurrency(document.getElementById('fluxo-sinal').value);
     updateData.qtd_mensais = parseInt(document.getElementById('fluxo-qtd-mensais').value, 10) || null;

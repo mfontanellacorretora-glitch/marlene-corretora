@@ -1,7 +1,7 @@
 // Service worker do app Marlene Leads
 // Guarda a "casca" do app para abrir mesmo sem internet. Os dados dos leads
 // ficam no próprio app (última lista carregada), nunca neste cache.
-const CACHE = 'marlene-leads-v3';
+const CACHE = 'marlene-leads-v4';
 const CASCA = [
   './',
   './index.html',
@@ -51,4 +51,32 @@ self.addEventListener('fetch', (e) => {
       return r;
     }).catch(() => hit))
   );
+});
+
+// ---------- notificação de lead novo ----------
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { title: 'Novo lead', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Novo lead', {
+    body: d.body || 'Toque para ver',
+    icon: 'icon-192.png',
+    badge: 'icon-192.png',
+    tag: d.tag || 'lead',
+    renotify: true,
+    vibrate: [200, 100, 200],
+    data: { url: d.url || './' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './';
+  const lead = new URL(url, self.location.href).searchParams.get('lead');
+  e.waitUntil((async () => {
+    const abertas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of abertas) {
+      if (c.url.includes('/app/')) { await c.focus(); if (lead) c.postMessage({ lead }); return; }
+    }
+    await self.clients.openWindow(url);
+  })());
 });

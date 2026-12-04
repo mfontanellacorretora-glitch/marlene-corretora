@@ -129,6 +129,10 @@
   .link-btn { background: none; color: var(--green2); font-weight: 600; font-size: 14px; padding: 6px 0; text-decoration: underline; }
   .b-sim { background: #fbf5e6; color: #8a6418; border: 1px solid #ecd9a8 !important; }
 
+  .push-banner { display: flex; align-items: center; gap: 10px; background: #e6f2ec; border: 1px solid #bfdccd; border-radius: var(--radius); padding: 12px; margin: 4px 0 6px; font-size: 13px; }
+  .push-banner div { flex: 1; } .push-banner span { color: var(--muted); }
+  .push-banner button { background: var(--green2); color: #fff; padding: 10px 14px; border-radius: 10px; font-weight: 600; }
+
   #toast { position: fixed; left: 12px; right: 12px; bottom: calc(80px + var(--safe-b)); background: var(--text); color: #fff; padding: 12px 14px; border-radius: 12px; z-index: 30; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
 </style>
 </head>
@@ -154,6 +158,10 @@
   <div id="offline" class="hidden"></div>
 
   <main>
+    <div id="push-banner" class="push-banner hidden">
+      <div><b>Receber aviso de lead novo</b><br><span>Notificação neste celular, mesmo com o app fechado.</span></div>
+      <button onclick="ativarPush()">Ativar</button>
+    </div>
     <div id="aba-hoje">
       <div class="secao"><h2>Novos sem contato</h2><span class="n" id="n-novos">0</span></div>
       <div id="l-novos"></div>
@@ -192,7 +200,7 @@ const SUPABASE_KEY = 'sb_publishable_gt7rHR_3azIZ2E-0Ar3v_Q_x3g2cL9F';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const CAMPOS = 'id,nome,telefone,campanha,empreendimento,status,observacao,origem,created_at,ultimo_contato,tentativas,proximo_contato,' +
-  'valor,sinal,entrada,qtd_mensais,valor_mensais,qtd_semestrais,valor_semestrais,qtd_anuais,valor_anuais,qtd_prosoluto,valor_prosoluto,comissao_pct,comissao_valor';
+  'valor,financiamento,sinal,entrada,qtd_mensais,valor_mensais,qtd_semestrais,valor_semestrais,qtd_anuais,valor_anuais,qtd_prosoluto,valor_prosoluto,comissao_pct,comissao_valor';
 const ORDEM = ['novo', 'contatado', 'negociando', 'fechado', 'perdido'];
 const COR = { novo: 'var(--novo)', contatado: 'var(--contatado)', negociando: 'var(--negociando)', fechado: 'var(--fechado)', perdido: 'var(--perdido)' };
 const FECHADOS = ['fechado', 'perdido'];
@@ -292,7 +300,8 @@ function mostrarApp(soCache) {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
   leads = lsGet('cache_leads', { itens: [] }).itens || [];
   render();
-  if (!soCache) { carregar(); escutarNovos(); }
+  if (!soCache) { carregar().then(abrirLeadDaUrl); escutarNovos(); checarPush(); }
+  abrirLeadDaUrl();
 }
 
 // ---------- dados ----------
@@ -568,11 +577,12 @@ function abrirSimulacao(id) {
     <h3>💰 Simulação · ${esc(primeiroNome(l.nome) || 'lead')}</h3>
     <div class="sub">${esc(l.empreendimento || l.campanha || '')}</div>
     <div class="sim-grid">${campo('s-valor', 'Valor do imóvel (R$)', l.valor)}${campo('s-sinal', 'Sinal (R$)', l.sinal)}</div>
+    ${campo('s-financ', 'Financiamento bancário (R$)', l.financiamento)}
     ${campo('s-entrada', 'Entrada (R$)', l.entrada)}
     <div class="sim-grid">${PARC.map((p) => `<div class="sim-par"><label>${p.t}</label><div class="dupla">
       <input id="s-q-${p.k}" type="number" inputmode="numeric" min="0" placeholder="Qtd" value="${l['qtd_' + p.k] ?? ''}" oninput="calcSim()">
       <input id="s-v-${p.k}" inputmode="decimal" placeholder="R$ parcela" value="${fmtCampo(l['valor_' + p.k])}" oninput="calcSim()" onblur="this.value=fmtCampo(parseBRL(this.value))"></div></div>`).join('')}</div>
-    <div class="sim-total"><div style="font-size:12px;color:var(--muted)">Total (sinal + entrada + parcelas)</div>
+    <div class="sim-total"><div style="font-size:12px;color:var(--muted)">Total (financiamento + sinal + entrada + parcelas)</div>
       <div class="v" id="s-total">R$ 0,00</div><div class="d" id="s-diff"></div>
       <button class="link-btn hidden" id="s-fechar" onclick="fecharDiferenca()">Ajustar as mensais para fechar o valor</button></div>
     <div class="sim-grid" style="margin-top:8px">
@@ -587,7 +597,7 @@ function abrirSimulacao(id) {
 
 function lerSim() {
   const v = (id) => parseBRL($(id).value);
-  const d = { valor: v('s-valor'), sinal: v('s-sinal'), entrada: v('s-entrada'), comissao_valor: v('s-cval') };
+  const d = { valor: v('s-valor'), financiamento: v('s-financ'), sinal: v('s-sinal'), entrada: v('s-entrada'), comissao_valor: v('s-cval') };
   PARC.forEach((p) => {
     const q = parseInt($('s-q-' + p.k).value, 10);
     d['qtd_' + p.k] = isNaN(q) || q <= 0 ? null : q;
@@ -599,7 +609,7 @@ function lerSim() {
 }
 
 function totalSim(d, semMensais) {
-  let t = (d.sinal || 0) + (d.entrada || 0);
+  let t = (d.financiamento || 0) + (d.sinal || 0) + (d.entrada || 0);
   PARC.forEach((p) => { if (semMensais && p.k === 'mensais') return; t += (d['qtd_' + p.k] || 0) * (d['valor_' + p.k] || 0); });
   return Math.round(t * 100) / 100;
 }
@@ -626,7 +636,7 @@ function calcSim(daComissao) {
 function fecharDiferenca() {
   const d = lerSim(); if (!d.valor || !d.qtd_mensais) return;
   const resto = d.valor - totalSim(d, true);
-  if (resto <= 0) { toast('Sinal, entrada e demais parcelas já cobrem o valor.'); return; }
+  if (resto <= 0) { toast('Financiamento, sinal, entrada e demais parcelas já cobrem o valor.'); return; }
   $('s-v-mensais').value = fmtCampo(Math.round((resto / d.qtd_mensais) * 100) / 100);
   calcSim();
   const sobra = Math.round((totalSim(lerSim()) - d.valor) * 100) / 100;
@@ -648,6 +658,7 @@ function textoSim(l, d) {
   const n = primeiroNome(l.nome);
   const linhas = [`Olá${n ? ' ' + n : ''}! Segue a simulação de pagamento que conversamos:`, ''];
   if (d.valor) linhas.push(`🏠 Valor do imóvel: ${brl(d.valor)}`);
+  if (d.financiamento) linhas.push(`🏦 Financiamento bancário: ${brl(d.financiamento)}`);
   if (d.sinal) linhas.push(`✍️ Sinal: ${brl(d.sinal)}`);
   if (d.entrada) linhas.push(`💵 Entrada: ${brl(d.entrada)}`);
   PARC.forEach((p) => {
@@ -666,6 +677,51 @@ function enviarSim() {
   if (!tel) { toast('Este lead não tem telefone.'); return; }
   location.href = `https://wa.me/${tel}?text=${encodeURIComponent(textoSim(l, d))}`;
 }
+
+// ---------- notificação push ----------
+const VAPID_PUBLIC = 'BMg04HTJSFXL8Ub9X4rtL6RE32vNRvWGocZxda9hRHmqQRQaYgtn7Cb__zF1-hFX4_Br4VrymPe0Sfxe7NkfXmw';
+function b64ToU8(b) {
+  const p = '='.repeat((4 - (b.length % 4)) % 4), s = (b + p).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(s); return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+function pushSuportado() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+async function checarPush() {
+  const banner = $('push-banner');
+  if (!pushSuportado() || Notification.permission === 'denied') { banner.classList.add('hidden'); return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub && Notification.permission === 'granted') { banner.classList.add('hidden'); salvarInscricao(sub); return; }
+  } catch (e) {}
+  banner.classList.remove('hidden');
+}
+async function salvarInscricao(sub) {
+  const j = sub.toJSON();
+  const disp = (navigator.userAgent.match(/\(([^)]+)\)/) || [])[1] || 'celular';
+  await sb.from('push_inscricoes').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, dispositivo: disp.slice(0, 120) }, { onConflict: 'endpoint' });
+}
+async function ativarPush() {
+  if (!pushSuportado()) { toast('Este navegador não suporta notificações. No iPhone, instale o app na tela inicial.'); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast('Notificações bloqueadas. Libere nas configurações do navegador.'); checarPush(); return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
+    await salvarInscricao(sub);
+    $('push-banner').classList.add('hidden');
+    toast('Pronto! Este celular vai receber aviso de lead novo.');
+  } catch (e) { toast('Não consegui ativar: ' + e.message); }
+}
+
+// Abre a ficha do lead quando o app é aberto pela notificação (?lead=ID)
+function abrirLeadDaUrl() {
+  const id = new URLSearchParams(location.search).get('lead');
+  if (!id) return;
+  if (leads.find((l) => l.id === id)) { history.replaceState(null, '', location.pathname); abrirFolha(id); }
+}
+if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => {
+  if (e.data && e.data.lead) carregar().then(() => abrirFolha(e.data.lead));
+});
 
 // ---------- abas ----------
 function trocarAba(a) {
