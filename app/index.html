@@ -160,7 +160,7 @@
   <main>
     <div id="push-banner" class="push-banner hidden">
       <div><b>Receber aviso de lead novo</b><br><span>Notificação neste celular, mesmo com o app fechado.</span></div>
-      <button onclick="ativarPush()">Ativar</button>
+      <button id="b-push" onclick="ativarPush()">Ativar</button>
     </div>
     <div id="aba-hoje">
       <div class="secao"><h2>Novos sem contato</h2><span class="n" id="n-novos">0</span></div>
@@ -698,19 +698,41 @@ async function checarPush() {
 async function salvarInscricao(sub) {
   const j = sub.toJSON();
   const disp = (navigator.userAgent.match(/\(([^)]+)\)/) || [])[1] || 'celular';
-  await sb.from('push_inscricoes').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, dispositivo: disp.slice(0, 120) }, { onConflict: 'endpoint' });
+  return sb.from('push_inscricoes').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, dispositivo: disp.slice(0, 120) }, { onConflict: 'endpoint' });
+}
+function comTempo(p, ms, msg) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+}
+function pedirPermissao() {
+  // Alguns navegadores ainda usam a versão antiga (callback) do pedido de permissão
+  return new Promise((res) => { const r = Notification.requestPermission(res); if (r && r.then) r.then(res); });
+}
+async function obterRegistro() {
+  let reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) reg = await navigator.serviceWorker.register('sw.js');
+  return navigator.serviceWorker.ready;
 }
 async function ativarPush() {
-  if (!pushSuportado()) { toast('Este navegador não suporta notificações. No iPhone, instale o app na tela inicial.'); return; }
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') { toast('Notificações bloqueadas. Libere nas configurações do navegador.'); checarPush(); return; }
+  const btn = $('b-push');
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = 'Ativando…';
   try {
-    const reg = await navigator.serviceWorker.ready;
-    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
-    await salvarInscricao(sub);
+    if (!pushSuportado()) throw new Error('este navegador não aceita notificações. Abra o app pelo Chrome (não pelo WhatsApp/Instagram) ou instale na tela inicial.');
+    let perm = Notification.permission;
+    if (perm === 'default') perm = await comTempo(pedirPermissao(), 20000, 'o pedido de permissão não apareceu. Veja se surgiu um sininho na barra de endereço do Chrome e toque em Permitir.');
+    if (perm !== 'granted') throw new Error('as notificações estão bloqueadas. No Chrome: toque no cadeado ao lado do endereço → Permissões → Notificações → Permitir. Confira também em Configurações do Android → Apps → Chrome → Notificações.');
+    const reg = await comTempo(obterRegistro(), 15000, 'o serviço do app não iniciou. Feche o app por completo e abra de novo.');
+    const sub = (await reg.pushManager.getSubscription()) ||
+      await comTempo(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) }), 20000, 'o Chrome não respondeu ao cadastro. Verifique a internet e tente de novo.');
+    const { error } = await salvarInscricao(sub);
+    if (error) throw new Error('não consegui salvar no sistema (' + error.message + ').');
     $('push-banner').classList.add('hidden');
     toast('Pronto! Este celular vai receber aviso de lead novo.');
-  } catch (e) { toast('Não consegui ativar: ' + e.message); }
+  } catch (e) {
+    toast('Não ativou: ' + e.message, 9000);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Ativar';
+  }
 }
 
 // Abre a ficha do lead quando o app é aberto pela notificação (?lead=ID)
