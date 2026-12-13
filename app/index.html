@@ -133,6 +133,15 @@
   .push-banner div { flex: 1; } .push-banner span { color: var(--muted); }
   .push-banner button { background: var(--green2); color: #fff; padding: 10px 14px; border-radius: 10px; font-weight: 600; }
 
+  .fab { position: fixed; right: 16px; bottom: calc(78px + var(--safe-b)); width: 56px; height: 56px; border-radius: 50%; background: var(--green2); color: #fff; font-size: 30px; line-height: 1; box-shadow: 0 6px 18px rgba(0,0,0,.25); z-index: 7; }
+  .nl-campo { margin-bottom: 10px; }
+  .nl-campo label { display: block; font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+  .nl-campo input, .nl-campo select, .nl-campo textarea { width: 100%; padding: 11px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+  .nl-campo textarea { min-height: 70px; }
+  .b-agenda { width: 100%; padding: 11px; border-radius: 10px; background: #e6f2ec; color: var(--green2); font-weight: 600; margin-bottom: 12px; border: 1px solid #bfdccd !important; }
+  .dup { background: #fff4d6; color: #7a5a00; border-radius: 10px; padding: 10px; font-size: 13px; margin: -4px 0 10px; }
+  .dup button { background: none; color: var(--green2); font-weight: 600; text-decoration: underline; padding: 4px 0 0; }
+
   #toast { position: fixed; left: 12px; right: 12px; bottom: calc(80px + var(--safe-b)); background: var(--text); color: #fff; padding: 12px 14px; border-radius: 12px; z-index: 30; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
 </style>
 </head>
@@ -182,6 +191,8 @@
       <div id="l-todos"></div>
     </div>
   </main>
+
+  <button class="fab" id="b-novo" title="Cadastrar lead" onclick="abrirNovoLead()">+</button>
 
   <nav>
     <button id="t-hoje" class="on"><span class="ic">☀</span>Hoje</button>
@@ -744,6 +755,107 @@ function abrirLeadDaUrl() {
 if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => {
   if (e.data && e.data.lead) carregar().then(() => abrirFolha(e.data.lead));
 });
+
+// ---------- cadastro manual de lead ----------
+let origensLista = null;
+async function carregarOrigens() {
+  if (origensLista) return origensLista;
+  const padrao = [
+    { nome: 'Manual', valor_interno: 'manual' }, { nome: 'Imobiliária', valor_interno: 'imobiliaria' },
+    { nome: 'Campanha Própria', valor_interno: 'meta' }, { nome: 'Outro', valor_interno: 'outro' },
+  ];
+  try {
+    const { data, error } = await sb.from('origens').select('nome,valor_interno').order('nome');
+    origensLista = (!error && data && data.length) ? data : padrao;
+  } catch (e) { origensLista = padrao; }
+  return origensLista;
+}
+
+function mascaraTel(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('55') && d.length > 11) d = d.slice(2);
+  d = d.slice(0, 11);
+  if (d.length <= 2) return d ? `(${d}` : '';
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+// Compara pelos 8 últimos dígitos (ignora DDI, DDD e o 9 extra)
+function chaveTel(t) { const d = String(t || '').replace(/\D/g, ''); return d.length >= 8 ? d.slice(-8) : ''; }
+
+async function abrirNovoLead() {
+  confirmarDup = false;
+  const origens = await carregarOrigens();
+  const emps = [...new Set(leads.map((l) => l.empreendimento || l.campanha).filter((e) => e && !/^teste/i.test(e)))].sort();
+  const temAgenda = 'contacts' in navigator && 'ContactsManager' in window;
+  $('folha').innerHTML = `
+    <h3>Novo lead</h3>
+    <div class="sub">Cadastro manual — aparece também no painel do computador</div>
+    ${temAgenda ? '<button class="b-agenda" onclick="pegarDaAgenda()">📇 Pegar da agenda do celular</button>' : ''}
+    <div class="nl-campo"><label>Nome *</label><input id="nl-nome" autocomplete="off" placeholder="Nome do cliente"></div>
+    <div class="nl-campo"><label>Telefone *</label><input id="nl-tel" type="tel" inputmode="tel" placeholder="(62) 90000-0000" oninput="this.value=mascaraTel(this.value); checarDup()"></div>
+    <div id="nl-dup"></div>
+    <div class="sim-grid">
+      <div class="nl-campo"><label>Origem</label><select id="nl-origem">${origens.map((o) => `<option value="${esc(o.valor_interno)}"${o.valor_interno === 'manual' ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></div>
+      <div class="nl-campo"><label>Interesse</label><select id="nl-tipo"><option value="empreendimento">Empreendimento</option><option value="terreno">Terreno</option></select></div>
+    </div>
+    <div class="nl-campo"><label>Imóvel de interesse</label><input id="nl-emp" list="nl-emps" placeholder="Ex.: Alameda, Laguna, lote..."><datalist id="nl-emps">${emps.map((e) => `<option value="${esc(e)}">`).join('')}</datalist></div>
+    <div class="nl-campo"><label>Como chegou</label><input id="nl-camp" list="nl-camps" placeholder="Ex.: Indicação, Plantão, WhatsApp direto">
+      <datalist id="nl-camps"><option value="Indicação"><option value="WhatsApp direto"><option value="Ligação"><option value="Plantão"><option value="Instagram"></datalist></div>
+    <div class="nl-campo"><label>Observação</label><textarea id="nl-obs" placeholder="Renda, o que procura, melhor horário..."></textarea></div>
+    <button class="salvar" id="nl-salvar" onclick="salvarNovoLead()">Salvar lead</button>
+    <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="fecharFolha(false)">Cancelar</button>`;
+  $('veu').classList.remove('hidden'); $('folha').classList.remove('hidden');
+  setTimeout(() => { const n = $('nl-nome'); if (n && !temAgenda) n.focus(); }, 250);
+}
+
+async function pegarDaAgenda() {
+  try {
+    const [c] = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+    if (!c) return;
+    if (c.name && c.name[0]) $('nl-nome').value = c.name[0];
+    if (c.tel && c.tel[0]) { $('nl-tel').value = mascaraTel(c.tel[0]); checarDup(); }
+  } catch (e) { toast('Não consegui abrir a agenda.'); }
+}
+
+function checarDup() {
+  const k = chaveTel($('nl-tel').value), box = $('nl-dup');
+  const achado = k ? leads.find((l) => chaveTel(l.telefone) === k) : null;
+  box.innerHTML = achado ? `<div class="dup">⚠️ Esse número já é o lead <b>${esc(achado.nome || 'sem nome')}</b> (${ROTULO[achado.status || 'novo'] || achado.status}, ${tempoDesde(achado.created_at)}).<br>
+    <button onclick="abrirFolha('${achado.id}')">Abrir o cadastro existente</button></div>` : '';
+  return achado;
+}
+
+async function salvarNovoLead() {
+  const nome = $('nl-nome').value.trim(), tel = $('nl-tel').value.trim();
+  if (!nome || tel.replace(/\D/g, '').length < 10) { toast('Preencha o nome e o telefone com DDD.'); return; }
+  if (checarDup() && !confirmarDup) { confirmarDup = true; toast('Número já cadastrado. Toque em Salvar de novo para cadastrar mesmo assim.', 4500); return; }
+  if (!navigator.onLine) { toast('Sem conexão. Tente quando a internet voltar.'); return; }
+  const btn = $('nl-salvar'); btn.disabled = true; btn.textContent = 'Salvando…';
+  const novo = {
+    nome, telefone: tel,
+    origem: $('nl-origem').value || 'manual',
+    tipo_interesse: $('nl-tipo').value,
+    empreendimento: $('nl-emp').value.trim() || null,
+    campanha: $('nl-camp').value.trim() || null,
+    observacao: [$('nl-obs').value.trim(), `[${carimboAgora()} · ${usuario.nome || 'app'}] Cadastrado pelo app`].filter(Boolean).join('\n'),
+    status: 'novo',
+  };
+  const { data, error } = await sb.from('leads').insert(novo).select(CAMPOS);
+  btn.disabled = false; btn.textContent = 'Salvar lead'; confirmarDup = false;
+  if (error) { toast('Não salvou: ' + error.message, 6000); return; }
+  const l = data && data[0];
+  if (l && !leads.find((x) => x.id === l.id)) leads.unshift(l);
+  lsSet('cache_leads', { em: new Date().toISOString(), itens: leads });
+  render();
+  $('folha').innerHTML = `
+    <h3>✅ ${esc(nome)} cadastrado</h3>
+    <div class="sub">Você já falou com essa pessoa?</div>
+    <button class="salvar" onclick="abrirFolha('${l ? l.id : ''}', true)">Sim, registrar como foi</button>
+    <button class="salvar" style="background:var(--wa)" onclick="fecharFolha(false); contatar('${l ? l.id : ''}','wa')">Ainda não — chamar no WhatsApp agora</button>
+    <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="fecharFolha(false)">Depois</button>`;
+}
+let confirmarDup = false;
 
 // ---------- abas ----------
 function trocarAba(a) {
