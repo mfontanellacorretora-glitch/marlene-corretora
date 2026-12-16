@@ -501,7 +501,7 @@ let escolha = null, retorno = undefined, folhaLead = null;
 
 function abrirFolha(id, aposContato) {
   const l = leads.find((x) => x.id === id); if (!l) { lsDel('pendente'); return; }
-  folhaLead = l; escolha = null; retorno = undefined;
+  folhaLead = l; escolha = null; retorno = undefined; folhaModo = 'lead';
   const { respostas, historico } = partesObs(l.observacao);
   const tel = digitosTel(l.telefone);
   $('folha').innerHTML = `
@@ -547,6 +547,7 @@ function escolherRet(i) {
 // Cada tela aberta por cima (ficha, simulação, novo lead) e cada aba fora de "Hoje"
 // registra um passo no histórico; o voltar do Android fecha a tela em vez de sair do app.
 let ignorarPop = false;
+let folhaModo = '';   // 'lead' | 'sim' | 'novo'
 function folhaAberta() { return !$('folha').classList.contains('hidden'); }
 function mostrarFolha() {
   const jaAberta = folhaAberta();
@@ -561,11 +562,16 @@ function esconderFolha(limparPendente) {
 function fecharFolha(limparPendente) {
   const estavaAberta = folhaAberta();
   esconderFolha(limparPendente);
-  if (estavaAberta && history.state && history.state.app === 'folha') { ignorarPop = true; history.back(); }
+  const passos = !history.state ? 0 : history.state.app === 'sim' ? 2 : history.state.app === 'folha' ? 1 : 0;
+  if (estavaAberta && passos) { ignorarPop = true; history.go(-passos); }
+  folhaModo = '';
 }
 window.addEventListener('popstate', () => {
   if (ignorarPop) { ignorarPop = false; return; }
-  if (folhaAberta()) { esconderFolha(true); return; }
+  if (folhaAberta()) {
+    if (folhaModo === 'sim' && simLead) { abrirFolha(simLead.id); return; }
+    esconderFolha(true); folhaModo = ''; return;
+  }
   if (aba !== 'hoje') { trocarAba('hoje', true); }
 });
 $('veu').onclick = () => fecharFolha(true);
@@ -636,6 +642,7 @@ let simLead = null;
 function abrirSimulacao(id) {
   const l = leads.find((x) => x.id === id); if (!l) return;
   simLead = l;
+  const vinhaDaFicha = folhaAberta() && folhaModo === 'lead';
   const campo = (idc, rot, v) => `<div class="sim-campo"><label>${rot}</label><input id="${idc}" inputmode="decimal" placeholder="0,00" value="${fmtCampo(v)}" oninput="calcSim()" onblur="this.value=fmtCampo(parseBRL(this.value))"></div>`;
   $('folha').innerHTML = `
     <h3>💰 Simulação · ${esc(primeiroNome(l.nome) || 'lead')}</h3>
@@ -654,8 +661,10 @@ function abrirSimulacao(id) {
       ${campo('s-cval', 'Comissão (R$)', l.comissao_valor).replace('oninput="calcSim()"', '')}</div>
     <button class="salvar" onclick="salvarSim()">Salvar no lead</button>
     <button class="salvar" style="background:var(--wa)" onclick="enviarSim()">Enviar ao cliente pelo WhatsApp</button>
-    <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="abrirFolha('${l.id}')">Voltar</button>`;
+    <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="voltarDaSim()">Voltar</button>`;
   mostrarFolha();
+  if (vinhaDaFicha) history.pushState({ app: 'sim' }, '');
+  folhaModo = 'sim';
   calcSim();
 }
 
@@ -715,7 +724,13 @@ async function salvarSim() {
   if (!['negociando', 'fechado'].includes(l.status)) { upd.status = 'negociando'; msg = 'Simulação salva e lead movido para Negociando.'; }
   const resumo = d.valor ? `${brl(d.valor)}` : 'sem valor';
   upd.observacao = (l.observacao ? l.observacao + '\n' : '') + `[${carimboAgora()} · ${usuario.nome || 'app'}] Simulação salva (${resumo})`;
-  if (await atualizarLead(l, upd, msg)) abrirFolha(l.id);
+  if (await atualizarLead(l, upd, msg)) voltarDaSim();
+}
+
+// Volta da simulação para a ficha do lead (desfazendo o passo no histórico, se houver)
+function voltarDaSim() {
+  if (history.state && history.state.app === 'sim') history.back();   // o popstate reabre a ficha
+  else if (simLead) abrirFolha(simLead.id);
 }
 
 function textoSim(l, d) {
@@ -859,6 +874,7 @@ async function abrirNovoLead() {
     <button class="salvar" id="nl-salvar" onclick="salvarNovoLead()">Salvar lead</button>
     <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="fecharFolha(false)">Cancelar</button>`;
   mostrarFolha();
+  folhaModo = 'novo';
   setTimeout(() => { const n = $('nl-nome'); if (n && !temAgenda) n.focus(); }, 250);
 }
 
