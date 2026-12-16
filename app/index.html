@@ -524,7 +524,7 @@ function abrirFolha(id, aposContato) {
     <button class="salvar" id="b-salvar" disabled onclick="salvar()">Salvar</button>
     ${historico.length ? `<div class="rotulo">Histórico</div><div class="historico">${esc(historico.slice().reverse().join('\n'))}</div>` : ''}
     <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="fecharFolha(true)">${aposContato ? 'Registrar depois' : 'Fechar'}</button>`;
-  $('veu').classList.remove('hidden'); $('folha').classList.remove('hidden');
+  mostrarFolha();
 }
 
 function escolher(k) {
@@ -543,10 +543,31 @@ function escolherRet(i) {
   document.querySelectorAll('.chips button').forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === i));
 }
 
-function fecharFolha(limparPendente) {
+// ---------- botão voltar do celular ----------
+// Cada tela aberta por cima (ficha, simulação, novo lead) e cada aba fora de "Hoje"
+// registra um passo no histórico; o voltar do Android fecha a tela em vez de sair do app.
+let ignorarPop = false;
+function folhaAberta() { return !$('folha').classList.contains('hidden'); }
+function mostrarFolha() {
+  const jaAberta = folhaAberta();
+  $('veu').classList.remove('hidden'); $('folha').classList.remove('hidden');
+  $('folha').scrollTop = 0;
+  if (!jaAberta) history.pushState({ app: 'folha' }, '');
+}
+function esconderFolha(limparPendente) {
   $('veu').classList.add('hidden'); $('folha').classList.add('hidden');
   if (limparPendente) lsDel('pendente');
 }
+function fecharFolha(limparPendente) {
+  const estavaAberta = folhaAberta();
+  esconderFolha(limparPendente);
+  if (estavaAberta && history.state && history.state.app === 'folha') { ignorarPop = true; history.back(); }
+}
+window.addEventListener('popstate', () => {
+  if (ignorarPop) { ignorarPop = false; return; }
+  if (folhaAberta()) { esconderFolha(true); return; }
+  if (aba !== 'hoje') { trocarAba('hoje', true); }
+});
 $('veu').onclick = () => fecharFolha(true);
 
 async function salvar() {
@@ -634,7 +655,7 @@ function abrirSimulacao(id) {
     <button class="salvar" onclick="salvarSim()">Salvar no lead</button>
     <button class="salvar" style="background:var(--wa)" onclick="enviarSim()">Enviar ao cliente pelo WhatsApp</button>
     <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="abrirFolha('${l.id}')">Voltar</button>`;
-  $('veu').classList.remove('hidden'); $('folha').classList.remove('hidden');
+  mostrarFolha();
   calcSim();
 }
 
@@ -837,7 +858,7 @@ async function abrirNovoLead() {
     <div class="nl-campo"><label>Observação</label><textarea id="nl-obs" placeholder="Renda, o que procura, melhor horário..."></textarea></div>
     <button class="salvar" id="nl-salvar" onclick="salvarNovoLead()">Salvar lead</button>
     <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="fecharFolha(false)">Cancelar</button>`;
-  $('veu').classList.remove('hidden'); $('folha').classList.remove('hidden');
+  mostrarFolha();
   setTimeout(() => { const n = $('nl-nome'); if (n && !temAgenda) n.focus(); }, 250);
 }
 
@@ -884,13 +905,18 @@ async function salvarNovoLead() {
     <h3>✅ ${esc(nome)} cadastrado</h3>
     <div class="sub">Você já falou com essa pessoa?</div>
     <button class="salvar" onclick="abrirFolha('${l ? l.id : ''}', true)">Sim, registrar como foi</button>
-    <button class="salvar" style="background:var(--wa)" onclick="fecharFolha(false); contatar('${l ? l.id : ''}','wa')">Ainda não — chamar no WhatsApp agora</button>
+    <button class="salvar" style="background:var(--wa)" onclick="fecharFolha(false); setTimeout(() => contatar('${l ? l.id : ''}','wa'), 150)">Ainda não — chamar no WhatsApp agora</button>
     <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="fecharFolha(false)">Depois</button>`;
 }
 let confirmarDup = false;
 
 // ---------- abas ----------
-function trocarAba(a) {
+function trocarAba(a, peloVoltar) {
+  if (a === aba) return;
+  if (!peloVoltar) {
+    if (aba === 'hoje' && a !== 'hoje') history.pushState({ app: 'aba' }, '');
+    else if (a === 'hoje' && history.state && history.state.app === 'aba') { ignorarPop = true; history.back(); }
+  }
   aba = a;
   ['hoje', 'funil', 'todos'].forEach((k) => { $('aba-' + k).classList.toggle('hidden', a !== k); $('t-' + k).classList.toggle('on', a === k); });
   window.scrollTo(0, 0);
