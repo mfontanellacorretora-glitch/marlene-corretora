@@ -1002,6 +1002,7 @@ async function abrirCompartilhar() {
         <b>${esc(p.nome)}<small>${esc(mascaraTel(p.telefone))}</small></b>
         <button class="x" title="Remover" onclick="event.stopPropagation(); removerParceira('${p.id}')">×</button></div>`).join('') || '<div class="vazio">Nenhuma parceira cadastrada ainda.</div>'}</div>
     <div class="rotulo">Nova parceira</div>
+    ${'contacts' in navigator && 'ContactsManager' in window ? `<button class="salvar" style="background:#e6f2ec;color:var(--green2);margin:0 0 8px" onclick="parceiraDaAgenda()">📇 Escolher da agenda</button>` : ''}
     <div class="sim-grid"><input id="np-nome" class="campo-data" placeholder="Nome"><input id="np-tel" class="campo-data" type="tel" inputmode="tel" placeholder="(62) 90000-0000" oninput="this.value=mascaraTel(this.value)"></div>
     <button class="link-btn" onclick="adicionarParceira()">+ Adicionar parceira</button>
     <div id="bloco-envio" class="hidden">
@@ -1022,8 +1023,29 @@ function escolherParceira(id) {
   $('bloco-envio').classList.toggle('hidden', !parceiraEscolhida);
 }
 
+function telLimpo(t) {
+  let d = String(t || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (d.startsWith('55') && d.length > 11) d = d.slice(2);
+  return d;
+}
+
+async function parceiraDaAgenda() {
+  let c;
+  try { [c] = await navigator.contacts.select(['name', 'tel'], { multiple: false }); }
+  catch (e) { toast('Não consegui abrir a agenda.'); return; }
+  if (!c) return;
+  const tels = (c.tel || []).map(telLimpo).filter((d) => d.length >= 10);
+  const tel = tels.find((d) => d.length === 11) || tels[0];
+  if (!tel) { toast('Esse contato não tem um celular com DDD.'); return; }
+  const nome = (c.name && c.name[0]) || '';
+  const ja = (parceiras || []).find((p) => chaveTel(p.telefone) === chaveTel(tel));
+  if (ja) { escolherParceira(ja.id); toast(`${ja.nome} já está na lista.`); return; }
+  $('np-nome').value = nome; $('np-tel').value = mascaraTel(tel);
+  if (nome) await adicionarParceira(); else { $('np-nome').focus(); toast('Confira o nome e toque em Adicionar.'); }
+}
+
 async function adicionarParceira() {
-  const nome = $('np-nome').value.trim(), tel = $('np-tel').value.replace(/\D/g, '');
+  const nome = $('np-nome').value.trim(), tel = telLimpo($('np-tel').value);
   if (!nome || tel.length < 10) { toast('Informe nome e WhatsApp com DDD.'); return; }
   const { data, error } = await sb.from('parceiras').insert({ nome, telefone: tel }).select('id,nome,telefone');
   if (error) { toast('Não salvou: ' + error.message, 6000); return; }
