@@ -25,6 +25,7 @@
     --negociando: #b08020;
     --fechado: #5a3a9a;
     --perdido: #c0392b;
+    --parceria: #2a8a8a;
     --radius: 10px;
   }
 
@@ -198,7 +199,7 @@
   /* STATS */
   .stats-bar {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     gap: 1px;
     background: var(--border);
     border-bottom: 1px solid var(--border);
@@ -227,6 +228,7 @@
   .stat-card[data-status="contatado"] .stat-value { color: var(--contatado); }
   .stat-card[data-status="negociando"] .stat-value { color: var(--negociando); }
   .stat-card[data-status="fechado"] .stat-value { color: var(--fechado); }
+  .stat-card[data-status="parceria"] .stat-value { color: var(--parceria); }
 
   /* TABS */
   .tabs {
@@ -373,6 +375,7 @@
   .badge-negociando { color: var(--negociando); background: rgba(176,128,32,0.1); }
   .badge-fechado { color: var(--fechado); background: rgba(90,58,154,0.1); }
   .badge-perdido { color: var(--perdido); background: rgba(192,57,43,0.1); }
+  .badge-parceria { color: var(--parceria); background: rgba(42,138,138,0.1); }
 
   .camp-tag {
     font-size: 12px; color: var(--ebm-green);
@@ -527,6 +530,7 @@
   .kanban-col-header.h-negociando { background: rgba(176,128,32,0.12); border-left: 3px solid var(--negociando); }
   .kanban-col-header.h-fechado { background: rgba(90,58,154,0.12); border-left: 3px solid var(--fechado); }
   .kanban-col-header.h-perdido { background: rgba(192,57,43,0.12); border-left: 3px solid var(--perdido); }
+  .kanban-col-header.h-parceria { background: rgba(42,138,138,0.12); border-left: 3px solid var(--parceria); }
 
   .kanban-col-title { font-size: 13px; font-weight: 600; color: var(--text); }
   .kanban-col-count {
@@ -814,6 +818,10 @@
       <div class="stat-label">Fechados</div>
       <div class="stat-value" id="stat-fechado">0</div>
     </div>
+    <div class="stat-card" data-status="parceria" onclick="filterByStatus('parceria')">
+      <div class="stat-label">Parceria</div>
+      <div class="stat-value" id="stat-parceria">0</div>
+    </div>
   </div>
 
   <!-- TABS -->
@@ -838,6 +846,7 @@
         <option value="negociando">Negociando</option>
         <option value="fechado">Fechado</option>
         <option value="perdido">Perdido</option>
+        <option value="parceria">Parceria</option>
       </select>
       <select class="filter-select" id="filter-origem" onchange="applyFilters()">
         <option value="">Todas as origens</option>
@@ -1173,6 +1182,7 @@
           <option value="negociando">🟡 Negociando</option>
           <option value="fechado">🟣 Fechado</option>
           <option value="perdido">🔴 Perdido</option>
+          <option value="parceria">🤝 Parceria</option>
         </select>
       </div>
       <div class="modal-field full">
@@ -1317,7 +1327,7 @@ function diasClass(d) {
 }
 
 function labelStatus(s) {
-  return { novo:'Novo', contatado:'Contatado', negociando:'Negociando', fechado:'Fechado', perdido:'Perdido' }[s] || 'Novo';
+  return { novo:'Novo', contatado:'Contatado', negociando:'Negociando', fechado:'Fechado', perdido:'Perdido', parceria:'Parceria' }[s] || 'Novo';
 }
 
 // ─── ORIGENS (dinâmicas, via tabela `origens`) ───────
@@ -1457,7 +1467,7 @@ async function loadLeads() {
 
 function updateStats() {
   document.getElementById('stat-total').textContent = allLeads.length;
-  ['novo','contatado','negociando','fechado'].forEach(s => {
+  ['novo','contatado','negociando','fechado','parceria'].forEach(s => {
     document.getElementById('stat-'+s).textContent = allLeads.filter(l => l.status === s).length;
   });
 }
@@ -1544,6 +1554,7 @@ const KANBAN_COLS = [
   { key: 'negociando', label: 'Negociando',   cls: 'h-negociando' },
   { key: 'fechado',    label: 'Fechados',     cls: 'h-fechado' },
   { key: 'perdido',    label: 'Perdidos',     cls: 'h-perdido' },
+  { key: 'parceria',   label: 'Parceria',     cls: 'h-parceria' },
 ];
 
 function renderKanban() {
@@ -2027,6 +2038,7 @@ function renderReports() {
       <div class="report-row"><span class="report-row-label">Taxa de conversão</span><span class="report-row-value">${allLeads.length ? ((porStatus['fechado']||0)/allLeads.length*100).toFixed(1)+'%' : '—'}</span></div>
       <div class="report-row"><span class="report-row-label">Em negociação</span><span class="report-row-value">${porStatus['negociando']||0}</span></div>
       <div class="report-row"><span class="report-row-label">Perdidos</span><span class="report-row-value">${porStatus['perdido']||0}</span></div>
+      <div class="report-row"><span class="report-row-label">Repassados (Parceria)</span><span class="report-row-value">${porStatus['parceria']||0}</span></div>
     </div>`;
 }
 
@@ -2142,7 +2154,7 @@ async function calcularMetas() {
 }
 
 function renderFilaUrgencia() {
-  const fila = allLeads.filter(l => l.status !== 'fechado' && l.status !== 'perdido')
+  const fila = allLeads.filter(l => l.status !== 'fechado' && l.status !== 'perdido' && l.status !== 'parceria')
     .map(l => ({ ...l, dias: diasDesde(l.updated_at || l.created_at) }))
     .sort((a,b) => b.dias - a.dias).slice(0, 5);
   const el = document.getElementById('fila-urgencia');

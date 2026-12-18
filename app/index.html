@@ -19,7 +19,7 @@
     --bg: #f0f2f0; --surface: #fff; --surface2: #f5f7f5; --border: #dde3dd;
     --green: #1a4a2e; --green2: #1a5c45; --accent: #4caf82;
     --text: #1a2e1a; --muted: #6b7e6b;
-    --novo: #2a7a5c; --contatado: #1a6aa0; --negociando: #b08020; --fechado: #5a3a9a; --perdido: #c0392b;
+    --novo: #2a7a5c; --contatado: #1a6aa0; --negociando: #b08020; --fechado: #5a3a9a; --perdido: #c0392b; --parceria: #2a8a8a;
     --wa: #1fa855; --radius: 14px;
     --safe-b: env(safe-area-inset-bottom, 0px);
   }
@@ -66,7 +66,7 @@
   .b-mais { flex: 0 0 48px !important; background: var(--surface2); color: var(--muted); border: 1px solid var(--border) !important; }
   .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; color: #fff; vertical-align: middle; }
   .s-novo { background: var(--novo); } .s-contatado { background: var(--contatado); } .s-negociando { background: var(--negociando); }
-  .s-fechado { background: var(--fechado); } .s-perdido { background: var(--perdido); }
+  .s-fechado { background: var(--fechado); } .s-perdido { background: var(--perdido); } .s-parceria { background: var(--parceria); }
 
   /* Busca */
   .busca { display: flex; gap: 8px; margin: 4px 0 10px; }
@@ -147,6 +147,18 @@
   .dup { background: #fff4d6; color: #7a5a00; border-radius: 10px; padding: 10px; font-size: 13px; margin: -4px 0 10px; }
   .dup button { background: none; color: var(--green2); font-weight: 600; text-decoration: underline; padding: 4px 0 0; }
 
+  .col-h .b-sel { margin-left: 8px; background: #fff; border: 1px solid var(--border) !important; color: var(--green2); font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 14px; }
+  .mini.sel-on { padding-left: 40px; position: relative; }
+  .mini.sel-on::before { content: ''; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; border: 2px solid var(--border); border-radius: 5px; background: #fff; }
+  .mini.marcado { border-color: var(--green2); background: #eef7f2; }
+  .mini.marcado::before { background: var(--green2); border-color: var(--green2); content: '✓'; color: #fff; font-size: 13px; line-height: 18px; text-align: center; }
+  .barra-sel { position: fixed; left: 0; right: 0; bottom: calc(58px + var(--safe-b)); background: #fff; border-top: 1px solid var(--border); padding: 10px 12px; display: flex; gap: 8px; z-index: 8; box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
+  .barra-sel button { flex: 1; padding: 13px; border-radius: 10px; font-weight: 600; }
+  .parc-item { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px; background: #fff; }
+  .parc-item b { flex: 1; } .parc-item small { color: var(--muted); display: block; font-weight: 400; }
+  .parc-item.on { border-color: var(--green2); background: #eef7f2; }
+  .parc-item .x { background: none; color: var(--muted); font-size: 18px; padding: 4px 8px; }
+
   #toast { position: fixed; left: 12px; right: 12px; bottom: calc(80px + var(--safe-b)); background: var(--text); color: #fff; padding: 12px 14px; border-radius: 12px; z-index: 30; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
 </style>
 </head>
@@ -197,6 +209,10 @@
     </div>
   </main>
 
+  <div class="barra-sel hidden" id="barra-sel">
+    <button style="background:var(--surface2);color:var(--muted)" onclick="sairSelecao()">Cancelar</button>
+    <button style="background:var(--wa);color:#fff" id="b-compart" onclick="abrirCompartilhar()">Compartilhar (0)</button>
+  </div>
   <button class="fab" id="b-novo" title="Cadastrar lead" onclick="abrirNovoLead()">+</button>
 
   <nav>
@@ -217,10 +233,10 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const CAMPOS = 'id,nome,telefone,campanha,empreendimento,status,observacao,origem,created_at,ultimo_contato,tentativas,proximo_contato,' +
   'valor,financiamento,sinal,entrada,qtd_mensais,valor_mensais,qtd_semestrais,valor_semestrais,qtd_anuais,valor_anuais,qtd_prosoluto,valor_prosoluto,comissao_pct,comissao_valor';
-const ORDEM = ['novo', 'contatado', 'negociando', 'fechado', 'perdido'];
-const COR = { novo: 'var(--novo)', contatado: 'var(--contatado)', negociando: 'var(--negociando)', fechado: 'var(--fechado)', perdido: 'var(--perdido)' };
-const FECHADOS = ['fechado', 'perdido'];
-const ROTULO = { novo: 'Novo', contatado: 'Contatado', negociando: 'Negociando', fechado: 'Fechado', perdido: 'Perdido' };
+const ORDEM = ['novo', 'contatado', 'negociando', 'fechado', 'perdido', 'parceria'];
+const COR = { novo: 'var(--novo)', contatado: 'var(--contatado)', negociando: 'var(--negociando)', fechado: 'var(--fechado)', perdido: 'var(--perdido)', parceria: 'var(--parceria)' };
+const FECHADOS = ['fechado', 'perdido', 'parceria'];
+const ROTULO = { novo: 'Novo', contatado: 'Contatado', negociando: 'Negociando', fechado: 'Fechado', perdido: 'Perdido', parceria: 'Parceria' };
 
 let leads = [];
 let usuario = { email: '', nome: '' };
@@ -389,12 +405,14 @@ function render() {
 function renderFunil() {
   const cols = ORDEM.map((st) => {
     const itens = leads.filter((l) => (l.status || 'novo') === st);
-    const html = itens.slice(0, 150).map((l) => `<div class="mini" onclick="abrirFolha('${l.id}')">
+    const selAqui = selecao.status === st;
+    const html = itens.slice(0, 150).map((l) => `<div class="mini${selAqui ? ' sel-on' : ''}${selAqui && selecao.ids.has(l.id) ? ' marcado' : ''}" onclick="${selAqui ? `marcarLead('${l.id}')` : `abrirFolha('${l.id}')`}">
         <div class="nome">${esc(l.nome || 'Sem nome')}</div>
         <div class="meta">${esc(l.empreendimento || l.campanha || '')} · ${tempoDesde(l.created_at)}${ultimaEtapa(l) ? ` · <span class="etapa">${esc(ultimaEtapa(l))}</span>` : ''}</div>
         ${l.valor ? `<div class="val">${brl(l.valor)}</div>` : ''}
       </div>`).join('') + (itens.length > 150 ? `<div class="vazio">+${itens.length - 150} na aba Todos</div>` : '');
-    return `<div class="col" data-st="${st}"><div class="col-h"><span class="dot" style="background:${COR[st]}"></span>${ROTULO[st]}<span class="n">${itens.length}</span></div>
+    const podeSel = ['contatado', 'perdido'].includes(st) && itens.length;
+    return `<div class="col" data-st="${st}"><div class="col-h"><span class="dot" style="background:${COR[st]}"></span>${ROTULO[st]}<span class="n">${itens.length}</span>${podeSel && !selAqui ? `<button class="b-sel" onclick="entrarSelecao('${st}')">Selecionar</button>` : ''}</div>
       ${html || '<div class="vazio">Nenhum lead aqui.</div>'}</div>`;
   });
   const f = $('funil'), x = f.scrollLeft;
@@ -926,6 +944,145 @@ async function salvarNovoLead() {
 }
 let confirmarDup = false;
 
+// ---------- repasse para parceiras ----------
+const selecao = { status: null, ids: new Set() };
+function entrarSelecao(st) {
+  selecao.status = st; selecao.ids = new Set();
+  $('barra-sel').classList.remove('hidden'); $('b-novo').classList.add('hidden');
+  atualizarBarraSel(); renderFunil();
+}
+function sairSelecao() {
+  selecao.status = null; selecao.ids = new Set();
+  $('barra-sel').classList.add('hidden'); $('b-novo').classList.remove('hidden');
+  renderFunil();
+}
+function marcarLead(id) {
+  if (selecao.ids.has(id)) selecao.ids.delete(id); else selecao.ids.add(id);
+  atualizarBarraSel(); renderFunil();
+}
+function atualizarBarraSel() {
+  const n = selecao.ids.size;
+  $('b-compart').textContent = `Compartilhar (${n})`; $('b-compart').disabled = !n;
+}
+
+let parceiras = null, parceiraEscolhida = null;
+async function carregarParceiras() {
+  const { data, error } = await sb.from('parceiras').select('id,nome,telefone').order('nome');
+  if (error) { toast('Não consegui carregar as parceiras: ' + error.message, 6000); return []; }
+  parceiras = data || []; return parceiras;
+}
+
+async function abrirCompartilhar() {
+  if (!selecao.ids.size) return;
+  parceiraEscolhida = null;
+  const lista = await carregarParceiras();
+  const n = selecao.ids.size;
+  $('folha').innerHTML = `
+    <h3>Repassar ${n} lead${n > 1 ? 's' : ''}</h3>
+    <div class="sub">Escolha a parceira que vai receber</div>
+    <div id="parc-lista">${lista.map((p) => `<div class="parc-item" data-id="${p.id}" onclick="escolherParceira('${p.id}')">
+        <b>${esc(p.nome)}<small>${esc(mascaraTel(p.telefone))}</small></b>
+        <button class="x" title="Remover" onclick="event.stopPropagation(); removerParceira('${p.id}')">×</button></div>`).join('') || '<div class="vazio">Nenhuma parceira cadastrada ainda.</div>'}</div>
+    <div class="rotulo">Nova parceira</div>
+    <div class="sim-grid"><input id="np-nome" class="campo-data" placeholder="Nome"><input id="np-tel" class="campo-data" type="tel" inputmode="tel" placeholder="(62) 90000-0000" oninput="this.value=mascaraTel(this.value)"></div>
+    <button class="link-btn" onclick="adicionarParceira()">+ Adicionar parceira</button>
+    <div id="bloco-envio" class="hidden">
+      <div class="rotulo">1. Arquivo de contatos (opcional)</div>
+      <button class="salvar" style="background:#e6f2ec;color:var(--green2);margin-top:0" onclick="enviarVcf()">📇 Enviar arquivo de contatos</button>
+      <div class="sub" style="margin-top:6px">Abre o menu de compartilhar do celular: escolha WhatsApp e a conversa da parceira, depois volte aqui.</div>
+      <div class="rotulo">2. Mensagem com os dados</div>
+      <button class="salvar" style="background:var(--wa);margin-top:0" onclick="enviarRepasse()">Enviar no WhatsApp e concluir</button>
+      <div class="sub" style="margin-top:6px">Os leads vão para a coluna Parceria.</div>
+    </div>
+    <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="fecharFolha(false)">Cancelar</button>`;
+  mostrarFolha(); folhaModo = 'repasse';
+}
+
+function escolherParceira(id) {
+  parceiraEscolhida = (parceiras || []).find((p) => p.id === id) || null;
+  document.querySelectorAll('.parc-item').forEach((el) => el.classList.toggle('on', el.dataset.id === id));
+  $('bloco-envio').classList.toggle('hidden', !parceiraEscolhida);
+}
+
+async function adicionarParceira() {
+  const nome = $('np-nome').value.trim(), tel = $('np-tel').value.replace(/\D/g, '');
+  if (!nome || tel.length < 10) { toast('Informe nome e WhatsApp com DDD.'); return; }
+  const { data, error } = await sb.from('parceiras').insert({ nome, telefone: tel }).select('id,nome,telefone');
+  if (error) { toast('Não salvou: ' + error.message, 6000); return; }
+  const nova = data && data[0];
+  await abrirCompartilhar();
+  if (nova) escolherParceira(nova.id);
+}
+
+async function removerParceira(id) {
+  const p = (parceiras || []).find((x) => x.id === id);
+  if (!p || !window.confirm(`Remover ${p.nome} da lista de parceiras?`)) return;
+  const { error } = await sb.from('parceiras').delete().eq('id', id);
+  if (error) { toast('Não removeu: ' + error.message); return; }
+  abrirCompartilhar();
+}
+
+function leadsSelecionados() { return leads.filter((l) => selecao.ids.has(l.id)); }
+function dataCurta(iso) { return iso ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' }).format(new Date(iso)) : ''; }
+
+function textoRepasse(p, ls) {
+  const linhas = [`Olá${p ? ' ' + primeiroNome(p.nome) : ''}! Seguem ${ls.length} lead${ls.length > 1 ? 's' : ''} para atendimento:`, ''];
+  ls.forEach((l, i) => {
+    const { respostas } = partesObs(l.observacao);
+    const resp = respostas && !/^Lead importado/.test(respostas) ? respostas : '';
+    linhas.push(`${i + 1}) ${l.nome || 'Sem nome'}`);
+    if (l.telefone) linhas.push(`📞 ${mascaraTel(l.telefone)}`);
+    if (l.empreendimento || l.campanha) linhas.push(`🏠 ${l.empreendimento || l.campanha}`);
+    if (resp) linhas.push(`📋 ${resp}`);
+    linhas.push(`📅 Cadastro em ${dataCurta(l.created_at)}`, '');
+  });
+  linhas.push('Marlene Fontanella · Corretora de Imóveis');
+  return linhas.join('\n');
+}
+
+function vcfRepasse(ls) {
+  const limpa = (t) => String(t || '').replace(/[\r\n;,]/g, ' ').trim();
+  return ls.map((l) => {
+    const tel = digitosTel(l.telefone);
+    return ['BEGIN:VCARD', 'VERSION:3.0', `FN:${limpa(l.nome || 'Lead')} (Lead ${limpa((l.empreendimento || l.campanha || '').split(' ')[0])})`,
+      tel ? `TEL;TYPE=CELL:+${tel}` : '', `NOTE:${limpa(partesObs(l.observacao).respostas)}`, 'END:VCARD'].filter(Boolean).join('\r\n');
+  }).join('\r\n');
+}
+
+async function registrarRepasse(p, ls) {
+  const carimbo = carimboAgora();
+  const res = await Promise.all(ls.map((l) => {
+    const upd = { status: 'parceria', proximo_contato: null,
+      observacao: (l.observacao ? l.observacao + '\n' : '') + `[${carimbo} · ${usuario.nome || 'app'}] Repassado para ${p.nome}` };
+    return sb.from('leads').update(upd).eq('id', l.id).then(({ error }) => { if (!error) Object.assign(l, upd); return error; });
+  }));
+  const erros = res.filter(Boolean);
+  lsSet('cache_leads', { em: new Date().toISOString(), itens: leads });
+  if (erros.length) toast(`${erros.length} lead(s) não foram movidos: ${erros[0].message}`, 7000);
+  return !erros.length;
+}
+
+async function enviarRepasse() {
+  const p = parceiraEscolhida, ls = leadsSelecionados();
+  if (!p || !ls.length) return;
+  if (!navigator.onLine) { toast('Sem conexão.'); return; }
+  const ok = await registrarRepasse(p, ls);
+  const url = `https://wa.me/${digitosTel(p.telefone)}?text=${encodeURIComponent(textoRepasse(p, ls))}`;
+  fecharFolha(false); sairSelecao(); render();
+  if (ok) toast(`${ls.length} lead(s) movidos para Parceria.`);
+  setTimeout(() => { location.href = url; }, 200);
+}
+
+async function enviarVcf() {
+  const ls = leadsSelecionados(); if (!ls.length) return;
+  const arq = new File([vcfRepasse(ls)], `leads-${new Date().toISOString().slice(0, 10)}.vcf`, { type: 'text/vcard' });
+  if (navigator.canShare && navigator.canShare({ files: [arq] })) {
+    try { await navigator.share({ files: [arq], title: 'Contatos dos leads' }); } catch (e) {}
+  } else {
+    toast('Este celular não permite compartilhar arquivo pelo app. Use só o envio por texto.', 6000);
+  }
+}
+
 // ---------- abas ----------
 function trocarAba(a, peloVoltar) {
   if (a === aba) return;
@@ -933,6 +1090,7 @@ function trocarAba(a, peloVoltar) {
     if (aba === 'hoje' && a !== 'hoje') history.pushState({ app: 'aba' }, '');
     else if (a === 'hoje' && history.state && history.state.app === 'aba') { ignorarPop = true; history.back(); }
   }
+  if (selecao.status) sairSelecao();
   aba = a;
   ['hoje', 'funil', 'todos'].forEach((k) => { $('aba-' + k).classList.toggle('hidden', a !== k); $('t-' + k).classList.toggle('on', a === k); });
   window.scrollTo(0, 0);
