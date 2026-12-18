@@ -527,6 +527,7 @@ function abrirFolha(id, aposContato) {
     <div class="sub">${esc(l.empreendimento || l.campanha || '')} · ${esc(l.telefone || 'sem telefone')} · chegou ${tempoDesde(l.created_at)}</div>
     ${!aposContato && tel ? `<div class="linha-acoes"><button class="b-wa" onclick="contatar('${l.id}','wa')">WhatsApp</button><button class="b-tel" onclick="contatar('${l.id}','tel')">Ligar</button></div>` : ''}
     ${respostas ? `<div class="rotulo">Respostas</div><div class="historico">${esc(respostas)}</div>` : ''}
+    ${l.status === 'parceria' ? `<button class="salvar" style="background:#e6f4f4;color:var(--parceria);margin:4px 0 8px" onclick="desfazerRepasse('${l.id}')">↩ Desfazer repasse${dadosRepasse(l).parceira ? ' · ' + esc(dadosRepasse(l).parceira) : ''}</button>` : ''}
     ${!aposContato ? `<div class="rotulo">Mover no funil</div>
       <div class="stchips">${ORDEM.map((st) => `<button class="${(l.status || 'novo') === st ? 'on' : ''}" style="${(l.status || 'novo') === st ? 'background:' + COR[st] : ''}" onclick="moverStatus('${l.id}','${st}')">${ROTULO[st]}</button>`).join('')}</div>
       <div class="linha-acoes" style="margin-top:12px"><button class="b-sim" onclick="abrirSimulacao('${l.id}')">💰 Simulação${l.valor ? ' · ' + brl(l.valor) : ''}</button></div>` : ''}
@@ -642,6 +643,23 @@ async function atualizarLead(l, upd, msg) {
   lsSet('cache_leads', { em: new Date().toISOString(), itens: leads });
   render(); if (msg) toast(msg); return true;
 }
+function dadosRepasse(l) {
+  const linhas = String(l.observacao || '').split('\n').filter((x) => /\] Repassado para /.test(x));
+  const ult = linhas[linhas.length - 1] || '';
+  const m = ult.match(/\] Repassado para (.+?)(?: \(estava em ([^)]+)\))?$/);
+  const volta = m && m[2] ? Object.keys(ROTULO).find((k) => ROTULO[k] === m[2]) : null;
+  return { parceira: m ? m[1] : '', volta: volta && volta !== 'parceria' ? volta : 'contatado' };
+}
+
+async function desfazerRepasse(id) {
+  const l = leads.find((x) => x.id === id); if (!l || l.status !== 'parceria') return;
+  const { parceira, volta } = dadosRepasse(l);
+  if (!window.confirm(`Voltar este lead para ${ROTULO[volta]}?${parceira ? `\n\nLembre de avisar ${parceira}: a mensagem que ela recebeu não é apagada.` : ''}`)) return;
+  const linha = `[${carimboAgora()} · ${usuario.nome || 'app'}] Repasse desfeito${parceira ? ', estava com ' + parceira : ''}`;
+  const upd = { status: volta, observacao: (l.observacao ? l.observacao + '\n' : '') + linha };
+  if (await atualizarLead(l, upd, `Lead voltou para ${ROTULO[volta]}.`)) abrirFolha(id);
+}
+
 async function moverStatus(id, st) {
   const l = leads.find((x) => x.id === id); if (!l || (l.status || 'novo') === st) return;
   const linha = `[${carimboAgora()} · ${usuario.nome || 'app'}] Movido para ${ROTULO[st]}`;
@@ -1053,7 +1071,7 @@ async function registrarRepasse(p, ls) {
   const carimbo = carimboAgora();
   const res = await Promise.all(ls.map((l) => {
     const upd = { status: 'parceria', proximo_contato: null,
-      observacao: (l.observacao ? l.observacao + '\n' : '') + `[${carimbo} · ${usuario.nome || 'app'}] Repassado para ${p.nome}` };
+      observacao: (l.observacao ? l.observacao + '\n' : '') + `[${carimbo} · ${usuario.nome || 'app'}] Repassado para ${p.nome} (estava em ${ROTULO[l.status] || 'Contatado'})` };
     return sb.from('leads').update(upd).eq('id', l.id).then(({ error }) => { if (!error) Object.assign(l, upd); return error; });
   }));
   const erros = res.filter(Boolean);
