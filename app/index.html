@@ -211,7 +211,7 @@
 
   <div class="barra-sel hidden" id="barra-sel">
     <button style="background:var(--surface2);color:var(--muted)" onclick="sairSelecao()">Cancelar</button>
-    <button style="background:var(--wa);color:#fff" id="b-compart" onclick="abrirCompartilhar()">Compartilhar (0)</button>
+    <button style="background:var(--wa);color:#fff" id="b-compart" onclick="selecao.status === 'parceria' ? voltarSelecionados() : abrirCompartilhar()">Compartilhar (0)</button>
   </div>
   <button class="fab" id="b-novo" title="Cadastrar lead" onclick="abrirNovoLead()">+</button>
 
@@ -411,7 +411,7 @@ function renderFunil() {
         <div class="meta">${esc(l.empreendimento || l.campanha || '')} · ${tempoDesde(l.created_at)}${ultimaEtapa(l) ? ` · <span class="etapa">${esc(ultimaEtapa(l))}</span>` : ''}</div>
         ${l.valor ? `<div class="val">${brl(l.valor)}</div>` : ''}
       </div>`).join('') + (itens.length > 150 ? `<div class="vazio">+${itens.length - 150} na aba Todos</div>` : '');
-    const podeSel = ['contatado', 'perdido'].includes(st) && itens.length;
+    const podeSel = ['novo', 'contatado', 'perdido', 'parceria'].includes(st) && itens.length;
     return `<div class="col" data-st="${st}"><div class="col-h"><span class="dot" style="background:${COR[st]}"></span>${ROTULO[st]}<span class="n">${itens.length}</span>${podeSel && !selAqui ? `<button class="b-sel" onclick="entrarSelecao('${st}')">Selecionar</button>` : ''}</div>
       ${html || '<div class="vazio">Nenhum lead aqui.</div>'}</div>`;
   });
@@ -512,7 +512,7 @@ function contatosFeitos(l) {
 // Última etapa registrada (texto da última linha do histórico, sem a nota)
 function ultimaEtapa(l) {
   const h = partesObs(l.observacao).historico; if (!h.length) return '';
-  return h[h.length - 1].replace(/^\[[^\]]*\]\s*/, '').split(' — ')[0];
+  return h[h.length - 1].replace(/^\[[^\]]*\]\s*/, '').split(' — ')[0].replace(/ \(estava em [^)]+\)$/, '');
 }
 const RETORNOS = [{ t: 'Amanhã', d: 1 }, { t: 'Em 3 dias', d: 3 }, { t: 'Em 1 semana', d: 7 }, { t: 'Sem data', d: null }];
 let escolha = null, retorno = undefined, folhaLead = null;
@@ -980,7 +980,30 @@ function marcarLead(id) {
 }
 function atualizarBarraSel() {
   const n = selecao.ids.size;
-  $('b-compart').textContent = `Compartilhar (${n})`; $('b-compart').disabled = !n;
+  const voltar = selecao.status === 'parceria';
+  $('b-compart').textContent = `${voltar ? '↩ Voltar' : 'Compartilhar'} (${n})`; $('b-compart').disabled = !n;
+  $('b-compart').style.background = voltar ? 'var(--parceria)' : 'var(--wa)';
+}
+
+async function voltarSelecionados() {
+  const ls = leadsSelecionados().filter((l) => l.status === 'parceria');
+  if (!ls.length) return;
+  if (!navigator.onLine) { toast('Sem conexão.'); return; }
+  const info = ls.map((l) => ({ l, ...dadosRepasse(l) }));
+  const nomes = [...new Set(info.map((i) => i.parceira).filter(Boolean))];
+  const destinos = [...new Set(info.map((i) => ROTULO[i.volta]))];
+  if (!window.confirm(`Voltar ${ls.length} lead${ls.length > 1 ? 's' : ''} para ${destinos.join(' / ')}?` +
+    (nomes.length ? `\n\nLembre de avisar ${nomes.join(', ')}: as mensagens já enviadas não são apagadas.` : ''))) return;
+  const carimbo = carimboAgora();
+  const res = await Promise.all(info.map(({ l, parceira, volta }) => {
+    const upd = { status: volta, observacao: (l.observacao ? l.observacao + '\n' : '') +
+      `[${carimbo} · ${usuario.nome || 'app'}] Repasse desfeito${parceira ? ', estava com ' + parceira : ''}` };
+    return sb.from('leads').update(upd).eq('id', l.id).then(({ error }) => { if (!error) Object.assign(l, upd); return error; });
+  }));
+  const erros = res.filter(Boolean);
+  lsSet('cache_leads', { em: new Date().toISOString(), itens: leads });
+  sairSelecao(); render();
+  toast(erros.length ? `${erros.length} lead(s) não voltaram: ${erros[0].message}` : `${ls.length} lead(s) voltaram do repasse.`, erros.length ? 7000 : 3000);
 }
 
 let parceiras = null, parceiraEscolhida = null;
