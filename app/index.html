@@ -798,7 +798,7 @@ function enviarSim() {
 // Regras públicas: Res. CCFGTS 702/2012 (compilada, alterações 1132/2025 e 1148/2026), IN 48/2022 (compilada),
 // faixas MCMV 2026. Valores marcados como "aprox." são ajustáveis e devem ser calibrados com simulações reais.
 const REGRAS_CAIXA = {
-  versao: 'MCMV 2026 · v4 (29/12/2026)',
+  versao: 'MCMV 2026 · v5 (29/12/2026)',
   faixas: [
     { f: 1, ate: 3200, teto: 275000 },
     { f: 2, ate: 5000, teto: 275000 },
@@ -873,9 +873,15 @@ function calcularEstimativa(e) {
   if (r.prazo < 60) { r.msg = 'Prazo possível pela idade é curto demais.'; r.veredito = 'nao'; return r; }
   r.subsidio = subsidioMCMV(R, valor, jMes, e.area);
   r.financMaxRenda = financMaxRenda(R, jMes, r.prazo, e.sistema, e.idade, valor);
-  r.financMax = Math.min(r.financMaxRenda, valor * REGRAS_CAIXA.cota);
+  // financiamento previsto: o que sobra da entrada definida pela construtora (limitado à cota da Caixa)
+  r.entradaPct = e.entradaPct != null ? e.entradaPct : (1 - REGRAS_CAIXA.cota) * 100;
+  r.financAlvo = Math.min(valor * (1 - r.entradaPct / 100), valor * REGRAS_CAIXA.cota);
+  r.entradaTotal = valor - r.financAlvo;
+  r.financMax = Math.min(r.financMaxRenda, r.financAlvo);
   const entrada = e.entrada || 0;
   r.financ = Math.floor(Math.max(0, Math.min(r.financMax, valor - r.subsidio - entrada)));
+  r.faltaRenda = Math.max(0, Math.round(Math.min(r.financAlvo, valor - r.subsidio - entrada) - r.financ));
+  if (e.entradaPct != null && e.entradaPct < (1 - REGRAS_CAIXA.cota) * 100) r.avisos.push(`A Caixa financia no máximo ${REGRAS_CAIXA.cota * 100}%: a entrada mínima é ${(1 - REGRAS_CAIXA.cota) * 100}%.`);
   r.parcela = parcelaCaixa(r.financ, jMes, r.prazo, e.sistema, e.idade, valor, R);
   const ps = valor - r.subsidio - r.financ - entrada;
   r.prosoluto = Math.max(0, Math.round(ps));
@@ -900,7 +906,7 @@ function rendaEhFaixa(s) { return /acima|até|ate |mais de|menos de|entre|\d\s*a
 function rendaNecessaria(e) {
   // renda com que a Caixa financia o máximo possível (cota de 80% ou o que falta após subsídio e entrada)
   const cabe = (R) => { const r = calcularEstimativa({ ...e, renda: R }); if (!r.ok || r.financ <= 0) return false;
-    return r.financMaxRenda + 1 >= Math.min(e.valor * REGRAS_CAIXA.cota, e.valor - r.subsidio - (e.entrada || 0)); };
+    return r.financMaxRenda + 1 >= Math.min(r.financAlvo, e.valor - r.subsidio - (e.entrada || 0)); };
   const teto = REGRAS_CAIXA.faixas[REGRAS_CAIXA.faixas.length - 1].ate;
   let lo = 500, hi = teto;
   if (!cabe(hi)) return -1;   // não cabe nem no teto de renda do programa
@@ -943,9 +949,9 @@ function abrirEstimativa(id) {
     <div class="sim-grid">
       <div class="sim-campo"><label>3 anos de FGTS?</label><select id="e-cot" class="campo-data" onchange="calcEst(true)"><option value="0">Não</option><option value="1" ${e.cotista ? 'selected' : ''}>Sim</option></select></div>
       <div class="sim-campo"><label>Sistema</label><select id="e-sis" class="campo-data" onchange="calcEst()"><option>PRICE</option><option ${e.sistema === 'SAC' ? 'selected' : ''}>SAC</option></select></div></div>
-    ${num('e-valor', 'Valor do imóvel (R$)', e.valor || l.valor, 'oninput="calcEst(false, \'valor\')"').replace('oninput="calcEst()" ', '')}
-    <div class="sim-grid">${num('e-entrada', 'Entrada à vista (R$)', e.entrada ?? l.entrada).replace('oninput="calcEst()"', 'oninput="calcEst(false, \'rs\')"')}
-      <div class="sim-campo"><label>Entrada à vista (%)</label><input id="e-epct" inputmode="decimal" placeholder="0" oninput="calcEst(false, 'pct')"></div></div>
+    ${num('e-valor', 'Valor do imóvel (R$)', e.valor || l.valor)}
+    <div class="sim-grid"><div class="sim-campo"><label>Entrada (% do imóvel)</label><input id="e-epct" inputmode="decimal" placeholder="20" value="${e.entradaPct != null ? pctTxt(e.entradaPct) : ''}" oninput="calcEst()"></div>
+      ${num('e-entrada', 'Valor à vista (R$)', e.entrada ?? l.entrada)}</div>
     <div class="sim-grid">${int('e-prazo', 'Parcelas da Caixa', e.prazo, 'máx.')}<div></div></div>
     <div class="sim-grid">${num('e-juros', 'Juros a.a. (%)', e.jurosManual ? e.juros : null)}${num('e-psc', 'Pro soluto da construtora (opcional)', e.psConstrutora)}</div>
     <div id="e-res" class="sim-total"></div>
@@ -977,27 +983,14 @@ function lerEst() {
   const idade = idades.length ? Math.max(...idades) : null;   // prazo e seguro seguem o mais velho
   return { renda: (renda1 || 0) + (renda2 || 0) || null, renda1, renda2, idade, nascimento: nasc || null, nascimento2: renda2 ? nasc2 || null : null, cotista: $('e-cot').value === '1', sistema: $('e-sis').value,
     valor: v('e-valor'), entrada: v('e-entrada'), prazo: i('e-prazo'), qtdPS: null,
+    entradaPct: (() => { const x = parseFloat(String($('e-epct').value).replace(',', '.')); return isNaN(x) || x < 0 ? null : x; })(),
     juros: isNaN(jurosTxt) || jurosTxt <= 0 ? null : jurosTxt, jurosManual: !isNaN(jurosTxt) && jurosTxt > 0, psConstrutora: v('e-psc') };
 }
 
 let estAtual = null;
 function pctTxt(x) { return (Math.round(x * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
-function sincronizarEntrada(origem) {
-  const valor = parseBRL($('e-valor').value);
-  if (origem === 'pct') {
-    const p = parseFloat(String($('e-epct').value).replace(',', '.'));
-    if (valor && !isNaN(p)) $('e-entrada').value = fmtCampo(Math.round(valor * p) / 100);
-  } else if (origem === 'valor' && $('e-epct').value) {
-    sincronizarEntrada('pct'); return;
-  } else {
-    const ent = parseBRL($('e-entrada').value);
-    $('e-epct').value = valor && ent ? pctTxt(ent / valor * 100) : '';
-  }
-}
-
-function calcEst(mudouCotista, origemEntrada) {
+function calcEst(mudouCotista) {
   if (mudouCotista) $('e-juros').value = '';
-  sincronizarEntrada(origemEntrada);
   const e = lerEst(), r = calcularEstimativa(e);
   estAtual = { e, r };
   const box = $('e-res');
@@ -1009,18 +1002,20 @@ function calcEst(mudouCotista, origemEntrada) {
   const falta = Rnec > 0 && Rnec > e.renda ? Rnec - e.renda : 0;
   const linha = (a, b) => `<div style="display:flex;justify-content:space-between;font-size:14px;padding:3px 0"><span>${a}</span><b>${b}</b></div>`;
   box.innerHTML = `<div class="v" style="font-size:20px">${V[0]}</div>
-    ${Rnec === -1 ? `<div class="d warn" style="margin:4px 0 8px">Nem com ${brl(REGRAS_CAIXA.faixas[REGRAS_CAIXA.faixas.length - 1].ate)} de renda (teto do programa) a Caixa financia os 80%: o pro soluto fica alto.</div>` : ''}
+    ${Rnec === -1 ? `<div class="d warn" style="margin:4px 0 8px">Nem com ${brl(REGRAS_CAIXA.faixas[REGRAS_CAIXA.faixas.length - 1].ate)} de renda (teto do programa) a Caixa financia o previsto: o pro soluto fica alto.</div>` : ''}
     ${Rnec > 0 ? `<div style="margin:4px 0 8px;padding:8px 10px;border-radius:8px;background:${falta ? '#fdecea' : '#e9f6ee'};font-size:14px">
-      ${falta ? `Com essa renda a Caixa não financia o máximo, e o pro soluto aumenta. Para financiar os 80%, a renda familiar precisa chegar a <b>${brl(Rnec)}</b>: faltam <b>${brl(falta)}</b>${e.renda2 ? '' : ' (dá para compor com outra pessoa)'}.`
-              : `A Caixa já financia o máximo. Renda mínima para isso: <b>${brl(Rnec)}</b>.`}</div>` : ''}
+      ${falta ? `Com essa renda a Caixa financia menos que o previsto, e o pro soluto aumenta. Para financiar os ${pctTxt(r.financAlvo / e.valor * 100)}%, a renda familiar precisa chegar a <b>${brl(Rnec)}</b>: faltam <b>${brl(falta)}</b>${e.renda2 ? '' : ' (dá para compor com outra pessoa)'}.`
+              : `A Caixa financia o previsto. Renda mínima para isso: <b>${brl(Rnec)}</b>.`}</div>` : ''}
     ${e.renda2 ? linha('Renda familiar (composta)', brl(e.renda)) : ''}
     ${linha('Faixa', `${r.faixa} · ${String(r.juros).replace('.', ',')}% a.a.`)}
     ${linha('Subsídio estimado', brl(r.subsidio))}
     ${linha('Financiamento Caixa', brl(r.financ))}
     ${linha(`1ª parcela Caixa (${e.sistema}, ${r.prazo}x)`, brl(r.parcela))}
-    ${linha('Entrada total (Caixa não financia)', brl((e.entrada || 0) + r.prosoluto) + ` · ${pctTxt(((e.entrada || 0) + r.prosoluto) / e.valor * 100)}%`)}
+    ${linha(`Entrada (${pctTxt(r.entradaTotal / e.valor * 100)}%)`, brl(r.entradaTotal))}
+    ${r.subsidio ? linha('&nbsp;&nbsp;coberta pelo subsídio', brl(Math.min(r.subsidio, r.entradaTotal))) : ''}
     ${linha('&nbsp;&nbsp;à vista', brl(e.entrada || 0))}
-    ${linha('&nbsp;&nbsp;parcelada com a construtora (pro soluto)', r.prosoluto ? brl(r.prosoluto) : '—')}
+    ${r.faltaRenda ? linha('&nbsp;&nbsp;renda não alcança: Caixa financia a menos', brl(r.faltaRenda)) : ''}
+    ${linha('Pro soluto (calculado)', r.prosoluto ? brl(r.prosoluto) : '—')}
     ${r.parcelaPS ? linha(`Parcela pro soluto (${r.qtdPS}x)`, brl(r.parcelaPS)) : ''}
     ${r.sobra ? linha('Sobra (entrada maior que o necessário)', brl(r.sobra)) : ''}
     ${linha('Parcela Caixa / renda', `${(r.parcela / e.renda * 100).toFixed(0)}%`)}
