@@ -1199,8 +1199,8 @@
               <input type="text" id="fluxo-valor" placeholder="0,00" inputmode="numeric" oninput="maskCurrencyInput(this); calcFluxoTotal();">
             </div>
             <div class="modal-field">
-              <label>Sinal (R$)</label>
-              <input type="text" id="fluxo-sinal" placeholder="0,00" inputmode="numeric" oninput="maskCurrencyInput(this); calcFluxoTotal();">
+              <label>Entrada à vista (R$)</label>
+              <input type="text" id="fluxo-entrada" placeholder="0,00" inputmode="numeric" oninput="maskCurrencyInput(this); calcFluxoTotal();">
             </div>
           </div>
 
@@ -1209,9 +1209,8 @@
             <input type="text" id="fluxo-financiamento" placeholder="0,00" inputmode="numeric" oninput="maskCurrencyInput(this); calcFluxoTotal();">
           </div>
 
-          <div class="modal-field">
-            <label>Entrada (R$)</label>
-            <input type="text" id="fluxo-entrada" placeholder="0,00" inputmode="numeric" oninput="maskCurrencyInput(this); calcFluxoTotal();">
+          <div class="modal-field" style="display:none">
+            <input type="text" id="fluxo-sinal" placeholder="0,00" inputmode="numeric">
           </div>
 
           <div class="fluxo-parcel-grid">
@@ -1639,8 +1638,9 @@ function openModal(id) {
 
   setCurrencyValue('fluxo-valor', lead.valor);
   setCurrencyValue('fluxo-financiamento', lead.financiamento);
-  setCurrencyValue('fluxo-entrada', lead.entrada);
-  setCurrencyValue('fluxo-sinal', lead.sinal);
+  // sinal + entrada = entrada à vista (campo único)
+  setCurrencyValue('fluxo-entrada', (lead.entrada || lead.sinal) ? (Number(lead.entrada) || 0) + (Number(lead.sinal) || 0) : null);
+  setCurrencyValue('fluxo-sinal', null);
   document.getElementById('fluxo-qtd-mensais').value = lead.qtd_mensais ?? '';
   setCurrencyValue('fluxo-valor-mensais', lead.valor_mensais);
   document.getElementById('fluxo-qtd-semestrais').value = lead.qtd_semestrais ?? '';
@@ -1713,7 +1713,7 @@ function formatBRL(num) {
 }
 
 function calcFluxoTotal() {
-  const sinal = parseCurrency(document.getElementById('fluxo-sinal').value) || 0;
+  const sinal = 0;
   const entrada = parseCurrency(document.getElementById('fluxo-entrada').value) || 0;
   const valorImovel = parseCurrency(document.getElementById('fluxo-valor').value) || 0;
 
@@ -1759,7 +1759,7 @@ async function saveLead() {
     updateData.valor = parseCurrency(document.getElementById('fluxo-valor').value);
     updateData.financiamento = parseCurrency(document.getElementById('fluxo-financiamento').value);
     updateData.entrada = parseCurrency(document.getElementById('fluxo-entrada').value);
-    updateData.sinal = parseCurrency(document.getElementById('fluxo-sinal').value);
+    updateData.sinal = null;
     updateData.qtd_mensais = parseInt(document.getElementById('fluxo-qtd-mensais').value, 10) || null;
     updateData.valor_mensais = parseCurrency(document.getElementById('fluxo-valor-mensais').value);
     updateData.qtd_semestrais = parseInt(document.getElementById('fluxo-qtd-semestrais').value, 10) || null;

@@ -676,6 +676,16 @@ const PARC = [
 ];
 let simLead = null;
 
+// Valor e entrada à vista são campos únicos do lead, compartilhados entre o fluxo e a estimativa Caixa
+function entradaAVista(l) {
+  if (l.entrada == null && l.sinal == null) return l.estimativa_caixa ? l.estimativa_caixa.entrada : null;
+  return (Number(l.entrada) || 0) + (Number(l.sinal) || 0);
+}
+function financDaEstimativa(l) {
+  const r = l.estimativa_caixa && l.estimativa_caixa.resultado;
+  return r ? (r.financ || 0) + (r.subsidio || 0) : null;
+}
+
 function abrirSimulacao(id) {
   const l = leads.find((x) => x.id === id); if (!l) return;
   simLead = l;
@@ -684,13 +694,13 @@ function abrirSimulacao(id) {
   $('folha').innerHTML = `
     <h3>💰 Simulação · ${esc(primeiroNome(l.nome) || 'lead')}</h3>
     <div class="sub">${esc(l.empreendimento || l.campanha || '')}</div>
-    <div class="sim-grid">${campo('s-valor', 'Valor do imóvel (R$)', l.valor)}${campo('s-sinal', 'Sinal (R$)', l.sinal)}</div>
-    ${campo('s-financ', 'Financiamento bancário (R$)', l.financiamento)}
-    ${campo('s-entrada', 'Entrada (R$)', l.entrada)}
+    ${campo('s-valor', 'Valor do imóvel (R$)', l.valor)}
+    ${campo('s-financ', 'Financiamento bancário (R$)', l.financiamento ?? financDaEstimativa(l))}
+    ${campo('s-entrada', 'Entrada à vista (R$)', entradaAVista(l))}
     <div class="sim-grid">${PARC.map((p) => `<div class="sim-par"><label>${p.t}</label><div class="dupla">
       <input id="s-q-${p.k}" type="number" inputmode="numeric" min="0" placeholder="Qtd" value="${l['qtd_' + p.k] ?? ''}" oninput="calcSim()">
       <input id="s-v-${p.k}" inputmode="decimal" placeholder="R$ parcela" value="${fmtCampo(l['valor_' + p.k])}" oninput="calcSim()" onblur="this.value=fmtCampo(parseBRL(this.value))"></div></div>`).join('')}</div>
-    <div class="sim-total"><div style="font-size:12px;color:var(--muted)">Total (financiamento + sinal + entrada + parcelas)</div>
+    <div class="sim-total"><div style="font-size:12px;color:var(--muted)">Total (financiamento + entrada à vista + parcelas)</div>
       <div class="v" id="s-total">R$ 0,00</div><div class="d" id="s-diff"></div>
       <button class="link-btn hidden" id="s-fechar" onclick="fecharDiferenca()">Ajustar as mensais para fechar o valor</button></div>
     <div class="sim-grid" style="margin-top:8px">
@@ -707,7 +717,7 @@ function abrirSimulacao(id) {
 
 function lerSim() {
   const v = (id) => parseBRL($(id).value);
-  const d = { valor: v('s-valor'), financiamento: v('s-financ'), sinal: v('s-sinal'), entrada: v('s-entrada'), comissao_valor: v('s-cval') };
+  const d = { valor: v('s-valor'), financiamento: v('s-financ'), sinal: null, entrada: v('s-entrada'), comissao_valor: v('s-cval') };
   PARC.forEach((p) => {
     const q = parseInt($('s-q-' + p.k).value, 10);
     d['qtd_' + p.k] = isNaN(q) || q <= 0 ? null : q;
@@ -746,11 +756,11 @@ function calcSim(daComissao) {
 function fecharDiferenca() {
   const d = lerSim(); if (!d.valor || !d.qtd_mensais) return;
   const resto = d.valor - totalSim(d, true);
-  if (resto <= 0) { toast('Financiamento, sinal, entrada e demais parcelas já cobrem o valor.'); return; }
+  if (resto <= 0) { toast('Financiamento, entrada à vista e demais parcelas já cobrem o valor.'); return; }
   $('s-v-mensais').value = fmtCampo(Math.round((resto / d.qtd_mensais) * 100) / 100);
   calcSim();
   const sobra = Math.round((totalSim(lerSim()) - d.valor) * 100) / 100;
-  if (Math.abs(sobra) >= 0.01) toast(`Arredondamento de ${brl(sobra)} — ajuste o sinal ou a entrada se precisar.`, 3500);
+  if (Math.abs(sobra) >= 0.01) toast(`Arredondamento de ${brl(sobra)} — ajuste a entrada à vista se precisar.`, 3500);
 }
 
 async function salvarSim() {
@@ -775,7 +785,6 @@ function textoSim(l, d) {
   const linhas = [`Olá${n ? ' ' + n : ''}! Segue a simulação de pagamento que conversamos:`, ''];
   if (d.valor) linhas.push(`🏠 Valor do imóvel: ${brl(d.valor)}`);
   if (d.financiamento) linhas.push(`🏦 Financiamento bancário: ${brl(d.financiamento)}`);
-  if (d.sinal) linhas.push(`✍️ Sinal: ${brl(d.sinal)}`);
   if (d.entrada) linhas.push(`💵 Entrada: ${brl(d.entrada)}`);
   PARC.forEach((p) => {
     const q = d['qtd_' + p.k], v = d['valor_' + p.k];
@@ -890,7 +899,6 @@ function calcularEstimativa(e) {
   r.parcelaPS = r.prosoluto && r.qtdPS ? r.prosoluto / r.qtdPS : 0;
   r.compromete = (r.parcela + r.parcelaPS) / R;
   r.rendaMinima = r.parcela ? r.parcela / REGRAS_CAIXA.comprometimento : 0;
-  if (e.psConstrutora) r.difPS = Math.round(e.psConstrutora - r.prosoluto);
   r.acimaLimite = r.compromete > REGRAS_CAIXA.comprometimento + 0.0001;
   r.veredito = r.financ <= 0 || valor > fx.teto ? 'nao' : r.acimaLimite ? 'fluxo' : r.prosoluto ? 'ps' : 'cabe';
   if (R < REGRAS_CAIXA.rendaMinEBM) r.avisos.push(`Renda abaixo do mínimo dos empreendimentos EBM (${brl(REGRAS_CAIXA.rendaMinEBM)}).`);
@@ -949,11 +957,11 @@ function abrirEstimativa(id) {
     <div class="sim-grid">
       <div class="sim-campo"><label>3 anos de FGTS?</label><select id="e-cot" class="campo-data" onchange="calcEst(true)"><option value="0">Não</option><option value="1" ${e.cotista ? 'selected' : ''}>Sim</option></select></div>
       <div class="sim-campo"><label>Sistema</label><select id="e-sis" class="campo-data" onchange="calcEst()"><option>PRICE</option><option ${e.sistema === 'SAC' ? 'selected' : ''}>SAC</option></select></div></div>
-    ${num('e-valor', 'Valor do imóvel (R$)', e.valor || l.valor)}
+    ${num('e-valor', 'Valor do imóvel (R$)', l.valor ?? e.valor)}
     <div class="sim-grid"><div class="sim-campo"><label>Entrada (% do imóvel)</label><input id="e-epct" inputmode="decimal" placeholder="20" value="${e.entradaPct != null ? pctTxt(e.entradaPct) : ''}" oninput="calcEst()"></div>
-      ${num('e-entrada', 'Valor à vista (R$)', e.entrada ?? l.entrada)}</div>
+      ${num('e-entrada', 'Entrada à vista (R$)', entradaAVista(l))}</div>
     <div class="sim-grid">${int('e-prazo', 'Parcelas da Caixa', e.prazo, 'máx.')}<div></div></div>
-    <div class="sim-grid">${num('e-juros', 'Juros a.a. (%)', e.jurosManual ? e.juros : null)}${num('e-psc', 'Pro soluto da construtora (opcional)', e.psConstrutora)}</div>
+    <div class="sim-grid">${num('e-juros', 'Juros a.a. (%)', e.jurosManual ? e.juros : null)}<div class="sim-campo"><label>Pro soluto (calculado)</label><input id="e-ps" readonly tabindex="-1" style="background:var(--surface2);font-weight:600" value=""></div></div>
     <div id="e-res" class="sim-total"></div>
     <button class="salvar" onclick="salvarEst()">Salvar no lead</button>
     <button class="salvar" style="background:#fbf5e6;color:#8a6418" onclick="usarNoFluxo()">Usar no fluxo da construtora</button>
@@ -984,7 +992,7 @@ function lerEst() {
   return { renda: (renda1 || 0) + (renda2 || 0) || null, renda1, renda2, idade, nascimento: nasc || null, nascimento2: renda2 ? nasc2 || null : null, cotista: $('e-cot').value === '1', sistema: $('e-sis').value,
     valor: v('e-valor'), entrada: v('e-entrada'), prazo: i('e-prazo'), qtdPS: null,
     entradaPct: (() => { const x = parseFloat(String($('e-epct').value).replace(',', '.')); return isNaN(x) || x < 0 ? null : x; })(),
-    juros: isNaN(jurosTxt) || jurosTxt <= 0 ? null : jurosTxt, jurosManual: !isNaN(jurosTxt) && jurosTxt > 0, psConstrutora: v('e-psc') };
+    juros: isNaN(jurosTxt) || jurosTxt <= 0 ? null : jurosTxt, jurosManual: !isNaN(jurosTxt) && jurosTxt > 0 };
 }
 
 let estAtual = null;
@@ -994,6 +1002,7 @@ function calcEst(mudouCotista) {
   const e = lerEst(), r = calcularEstimativa(e);
   estAtual = { e, r };
   const box = $('e-res');
+  $('e-ps').value = r.ok ? fmtCampo(r.prosoluto) : '';
   if (!r.ok) { box.innerHTML = `<div class="d warn">${esc(r.msg || '')}</div>`; return; }
   if (!e.jurosManual) $('e-juros').placeholder = String(r.juros).replace('.', ',');
   $('e-prazo').placeholder = `máx. ${r.prazoMax}`;
@@ -1021,7 +1030,6 @@ function calcEst(mudouCotista) {
     ${linha('Parcela Caixa / renda', `${(r.parcela / e.renda * 100).toFixed(0)}%`)}
     ${r.parcelaPS ? linha('Caixa + pro soluto / renda', `<span style="color:${r.acimaLimite ? 'var(--perdido)' : 'inherit'}">${(r.compromete * 100).toFixed(0)}%</span>`) : ''}
     ${linha('Financiamento máximo pela renda', brl(r.financMaxRenda))}
-    ${r.difPS !== undefined ? `<div class="d ${Math.abs(r.difPS) < 1 ? 'ok' : 'warn'}">${Math.abs(r.difPS) < 1 ? '✓ Pro soluto bate com o da construtora' : r.difPS > 0 ? `Construtora pede ${brl(r.difPS)} a mais de pro soluto` : `Faltam ${brl(-r.difPS)} para fechar com o pro soluto da construtora`}</div>` : ''}
     ${r.avisos.map((a) => `<div class="d warn">${esc(a)}</div>`).join('')}
     <div style="font-size:11px;color:var(--muted);margin-top:6px">Estimativa ${REGRAS_CAIXA.versao}. Seguros e subsídio aproximados.</div>`;
 }
@@ -1037,7 +1045,7 @@ async function salvarEst() {
   const dados = { ...e, juros: r.juros, prazo: r.prazo, resultado: { faixa: r.faixa, subsidio: r.subsidio, financ: r.financ, parcela: Math.round(r.parcela * 100) / 100,
     prosoluto: r.prosoluto, parcelaPS: Math.round(r.parcelaPS * 100) / 100, compromete: Math.round(r.compromete * 1000) / 1000, veredito: r.veredito },
     versao: REGRAS_CAIXA.versao, em: new Date().toISOString() };
-  const upd = { estimativa_caixa: dados,
+  const upd = { estimativa_caixa: dados, valor: e.valor, entrada: e.entrada, sinal: null,
     observacao: (l.observacao ? l.observacao + '\n' : '') + `[${carimboAgora()} · ${usuario.nome || 'app'}] Estimativa Caixa: ${resumoEst(r)}` };
   if (await atualizarLead(l, upd, 'Estimativa salva no lead.')) voltarDaSim();
 }
