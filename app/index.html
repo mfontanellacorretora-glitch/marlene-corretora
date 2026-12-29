@@ -798,7 +798,7 @@ function enviarSim() {
 // Regras públicas: Res. CCFGTS 702/2012 (compilada, alterações 1132/2025 e 1148/2026), IN 48/2022 (compilada),
 // faixas MCMV 2026. Valores marcados como "aprox." são ajustáveis e devem ser calibrados com simulações reais.
 const REGRAS_CAIXA = {
-  versao: 'MCMV 2026 · v3 (29/12/2026)',
+  versao: 'MCMV 2026 · v4 (29/12/2026)',
   faixas: [
     { f: 1, ate: 3200, teto: 275000 },
     { f: 2, ate: 5000, teto: 275000 },
@@ -885,7 +885,6 @@ function calcularEstimativa(e) {
   r.compromete = (r.parcela + r.parcelaPS) / R;
   r.rendaMinima = r.parcela ? r.parcela / REGRAS_CAIXA.comprometimento : 0;
   if (e.psConstrutora) r.difPS = Math.round(e.psConstrutora - r.prosoluto);
-  if (r.prosoluto && !r.qtdPS) r.avisos.push('Informe em quantas parcelas o pro soluto será pago.');
   r.acimaLimite = r.compromete > REGRAS_CAIXA.comprometimento + 0.0001;
   r.veredito = r.financ <= 0 || valor > fx.teto ? 'nao' : r.acimaLimite ? 'fluxo' : r.prosoluto ? 'ps' : 'cabe';
   if (R < REGRAS_CAIXA.rendaMinEBM) r.avisos.push(`Renda abaixo do mínimo dos empreendimentos EBM (${brl(REGRAS_CAIXA.rendaMinEBM)}).`);
@@ -899,7 +898,9 @@ function respostaRenda(txt) {
 function rendaEhFaixa(s) { return /acima|até|ate |mais de|menos de|entre|\d\s*a\s*(r\$)?\s*\d/i.test(s); }
 // Menor renda familiar com que o fluxo cabe (Caixa + pro soluto <= 30%), mantendo os demais dados
 function rendaNecessaria(e) {
-  const cabe = (R) => { const r = calcularEstimativa({ ...e, renda: R }); return r.ok && r.financ > 0 && !r.acimaLimite && (!e.qtdPS ? !r.prosoluto : true); };
+  // renda com que a Caixa financia o máximo possível (cota de 80% ou o que falta após subsídio e entrada)
+  const cabe = (R) => { const r = calcularEstimativa({ ...e, renda: R }); if (!r.ok || r.financ <= 0) return false;
+    return r.financMaxRenda + 1 >= Math.min(e.valor * REGRAS_CAIXA.cota, e.valor - r.subsidio - (e.entrada || 0)); };
   const teto = REGRAS_CAIXA.faixas[REGRAS_CAIXA.faixas.length - 1].ate;
   let lo = 500, hi = teto;
   if (!cabe(hi)) return -1;   // não cabe nem no teto de renda do programa
@@ -945,7 +946,7 @@ function abrirEstimativa(id) {
     ${num('e-valor', 'Valor do imóvel (R$)', e.valor || l.valor, 'oninput="calcEst(false, \'valor\')"').replace('oninput="calcEst()" ', '')}
     <div class="sim-grid">${num('e-entrada', 'Entrada à vista (R$)', e.entrada ?? l.entrada).replace('oninput="calcEst()"', 'oninput="calcEst(false, \'rs\')"')}
       <div class="sim-campo"><label>Entrada à vista (%)</label><input id="e-epct" inputmode="decimal" placeholder="0" oninput="calcEst(false, 'pct')"></div></div>
-    <div class="sim-grid">${int('e-prazo', 'Parcelas da Caixa', e.prazo, 'máx.')}${int('e-qps', 'Parcelas do pro soluto', e.qtdPS ?? l.qtd_prosoluto, 'qtd')}</div>
+    <div class="sim-grid">${int('e-prazo', 'Parcelas da Caixa', e.prazo, 'máx.')}<div></div></div>
     <div class="sim-grid">${num('e-juros', 'Juros a.a. (%)', e.jurosManual ? e.juros : null)}${num('e-psc', 'Pro soluto da construtora (opcional)', e.psConstrutora)}</div>
     <div id="e-res" class="sim-total"></div>
     <button class="salvar" onclick="salvarEst()">Salvar no lead</button>
@@ -975,7 +976,7 @@ function lerEst() {
   const idades = [idadeDe(nasc), renda2 ? idadeDe(nasc2) : null].filter((x) => x);
   const idade = idades.length ? Math.max(...idades) : null;   // prazo e seguro seguem o mais velho
   return { renda: (renda1 || 0) + (renda2 || 0) || null, renda1, renda2, idade, nascimento: nasc || null, nascimento2: renda2 ? nasc2 || null : null, cotista: $('e-cot').value === '1', sistema: $('e-sis').value,
-    valor: v('e-valor'), entrada: v('e-entrada'), prazo: i('e-prazo'), qtdPS: i('e-qps'),
+    valor: v('e-valor'), entrada: v('e-entrada'), prazo: i('e-prazo'), qtdPS: null,
     juros: isNaN(jurosTxt) || jurosTxt <= 0 ? null : jurosTxt, jurosManual: !isNaN(jurosTxt) && jurosTxt > 0, psConstrutora: v('e-psc') };
 }
 
@@ -1008,10 +1009,10 @@ function calcEst(mudouCotista, origemEntrada) {
   const falta = Rnec > 0 && Rnec > e.renda ? Rnec - e.renda : 0;
   const linha = (a, b) => `<div style="display:flex;justify-content:space-between;font-size:14px;padding:3px 0"><span>${a}</span><b>${b}</b></div>`;
   box.innerHTML = `<div class="v" style="font-size:20px">${V[0]}</div>
-    ${Rnec === -1 ? `<div class="d warn" style="margin:4px 0 8px">Não cabe nem com ${brl(REGRAS_CAIXA.faixas[REGRAS_CAIXA.faixas.length - 1].ate)} de renda (teto do programa). Aumente a entrada ou as parcelas do pro soluto.</div>` : ''}
+    ${Rnec === -1 ? `<div class="d warn" style="margin:4px 0 8px">Nem com ${brl(REGRAS_CAIXA.faixas[REGRAS_CAIXA.faixas.length - 1].ate)} de renda (teto do programa) a Caixa financia os 80%: o pro soluto fica alto.</div>` : ''}
     ${Rnec > 0 ? `<div style="margin:4px 0 8px;padding:8px 10px;border-radius:8px;background:${falta ? '#fdecea' : '#e9f6ee'};font-size:14px">
-      ${falta ? `Para caber, a renda familiar precisa chegar a <b>${brl(Rnec)}</b>: faltam <b>${brl(falta)}</b>${e.renda2 ? '' : ' (dá para compor com outra pessoa)'}.`
-              : `Renda mínima para este fluxo: <b>${brl(Rnec)}</b>.`}</div>` : ''}
+      ${falta ? `Com essa renda a Caixa não financia o máximo, e o pro soluto aumenta. Para financiar os 80%, a renda familiar precisa chegar a <b>${brl(Rnec)}</b>: faltam <b>${brl(falta)}</b>${e.renda2 ? '' : ' (dá para compor com outra pessoa)'}.`
+              : `A Caixa já financia o máximo. Renda mínima para isso: <b>${brl(Rnec)}</b>.`}</div>` : ''}
     ${e.renda2 ? linha('Renda familiar (composta)', brl(e.renda)) : ''}
     ${linha('Faixa', `${r.faixa} · ${String(r.juros).replace('.', ',')}% a.a.`)}
     ${linha('Subsídio estimado', brl(r.subsidio))}
@@ -1052,9 +1053,8 @@ function usarNoFluxo() {
   abrirSimulacao(l.id);
   const set = (id, v) => { if (v) $(id).value = fmtCampo(v); };
   set('s-valor', e.valor); set('s-financ', r.financ + r.subsidio); set('s-entrada', e.entrada);
-  if (r.prosoluto && r.qtdPS) { $('s-q-prosoluto').value = r.qtdPS; set('s-v-prosoluto', Math.round(r.parcelaPS * 100) / 100); }
   calcSim();
-  toast('Financiamento preenchido com Caixa + subsídio. Confira e salve.', 4500);
+  toast(r.prosoluto ? `Financiamento = Caixa + subsídio. Distribua o pro soluto de ${brl(r.prosoluto)} nas parcelas e salve.` : 'Financiamento preenchido com Caixa + subsídio. Confira e salve.', 6000);
 }
 
 function faixaTxt(v, pct = 0.1) {
