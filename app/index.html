@@ -798,7 +798,7 @@ function enviarSim() {
 // Regras públicas: Res. CCFGTS 702/2012 (compilada, alterações 1132/2025 e 1148/2026), IN 48/2022 (compilada),
 // faixas MCMV 2026. Valores marcados como "aprox." são ajustáveis e devem ser calibrados com simulações reais.
 const REGRAS_CAIXA = {
-  versao: 'MCMV 2026 · v2 (calibrada 29/12/2026)',
+  versao: 'MCMV 2026 · v3 (29/12/2026)',
   faixas: [
     { f: 1, ate: 3200, teto: 275000 },
     { f: 2, ate: 5000, teto: 275000 },
@@ -811,6 +811,7 @@ const REGRAS_CAIXA = {
     { ate: 4000, nc: 6.0, c: 5.5 }, { ate: 5000, nc: 7.0, c: 6.5 },
     { ate: 9600, nc: 8.16, c: 7.66 }, { ate: 13000, nc: 10.0, c: 10.0 },
   ],
+  rendaMinEBM: 7500,
   comprometimento: 0.30, cota: 0.80, prazoMax: 420, idadeLimite: 80.5,
   subsidio: { rendaMax: 5000, Dmax: 50000, Dmin: 1900, RDmax: 1750, RDmin: 3700, teto: 55000, piso: 1500,
               FDR: -0.68 /* GO */, Fpop: 1.49 /* capital metropolitana Centro-Oeste — aprox. */, limiteMun: 275000 },
@@ -886,14 +887,29 @@ function calcularEstimativa(e) {
   if (e.psConstrutora) r.difPS = Math.round(e.psConstrutora - r.prosoluto);
   if (r.prosoluto && !r.qtdPS) r.avisos.push('Informe em quantas parcelas o pro soluto será pago.');
   r.acimaLimite = r.compromete > REGRAS_CAIXA.comprometimento + 0.0001;
-  if (r.acimaLimite) r.avisos.push(`Somando o pro soluto, as parcelas comprometem ${(r.compromete * 100).toFixed(0)}% da renda (acima de 30%).`);
-  r.veredito = r.financ <= 0 || valor > fx.teto ? 'nao' : r.prosoluto ? 'ps' : 'cabe';
+  r.veredito = r.financ <= 0 || valor > fx.teto ? 'nao' : r.acimaLimite ? 'fluxo' : r.prosoluto ? 'ps' : 'cabe';
+  if (R < REGRAS_CAIXA.rendaMinEBM) r.avisos.push(`Renda abaixo do mínimo dos empreendimentos EBM (${brl(REGRAS_CAIXA.rendaMinEBM)}).`);
   r.ok = true; return r;
 }
 
+function respostaRenda(txt) {
+  const m = String(txt || '').match(/renda[^:·]*:\s*([^·\n]+)/i);
+  return m ? m[1].trim() : '';
+}
+function rendaEhFaixa(s) { return /acima|até|ate |mais de|menos de|entre|\d\s*a\s*(r\$)?\s*\d/i.test(s); }
+// Menor renda familiar com que o fluxo cabe (Caixa + pro soluto <= 30%), mantendo os demais dados
+function rendaNecessaria(e) {
+  const cabe = (R) => { const r = calcularEstimativa({ ...e, renda: R }); return r.ok && r.financ > 0 && !r.acimaLimite && (!e.qtdPS ? !r.prosoluto : true); };
+  const teto = REGRAS_CAIXA.faixas[REGRAS_CAIXA.faixas.length - 1].ate;
+  let lo = 500, hi = teto;
+  if (!cabe(hi)) return -1;   // não cabe nem no teto de renda do programa
+  for (let k = 0; k < 40 && hi - lo > 10; k++) { const m = (lo + hi) / 2; if (cabe(m)) hi = m; else lo = m; }
+  return Math.ceil(hi / 10) * 10;
+}
+
 function rendaDasRespostas(txt) {
-  const m = String(txt || '').match(/renda[^:·]*:\s*([^·\n]+)/i); if (!m) return null;
-  const s = m[1].toLowerCase();
+  const bruto = respostaRenda(txt); if (!bruto || rendaEhFaixa(bruto)) return null;
+  const s = bruto.toLowerCase();
   const nums = [...s.matchAll(/(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)/g)].map((x) => parseFloat(x[1].replace(/\./g, '').replace(',', '.')));
   if (!nums.length) return null;
   let v = Math.max(...nums);
@@ -907,13 +923,22 @@ function abrirEstimativa(id) {
   estLead = l; simLead = l;
   const vinhaDaFicha = folhaAberta() && folhaModo === 'lead';
   const e = l.estimativa_caixa || {};
-  const renda = e.renda || rendaDasRespostas(partesObs(l.observacao).respostas);
+  const respObs = partesObs(l.observacao).respostas;
+  const renda1 = e.renda1 ?? e.renda ?? rendaDasRespostas(respObs);
+  const dicaRenda = respostaRenda(respObs);
   const num = (idc, rot, v, extra = '') => `<div class="sim-campo"><label>${rot}</label><input id="${idc}" inputmode="decimal" placeholder="0,00" value="${fmtCampo(v)}" oninput="calcEst()" onblur="this.value=fmtCampo(parseBRL(this.value))" ${extra}></div>`;
   const int = (idc, rot, v, ph) => `<div class="sim-campo"><label>${rot}</label><input id="${idc}" type="number" inputmode="numeric" min="0" placeholder="${ph || ''}" value="${v ?? ''}" oninput="calcEst()"></div>`;
   $('folha').innerHTML = `
     <h3>🏦 Estimativa Caixa · ${esc(primeiroNome(l.nome) || 'lead')}</h3>
     <div class="sub">${esc(l.empreendimento || l.campanha || '')} · estimativa para triagem, não é a simulação oficial</div>
-    <div class="sim-grid">${num('e-renda', 'Renda bruta familiar (R$)', renda)}<div class="sim-campo"><label>Nascimento do mais velho</label><input id="e-nasc" type="date" class="campo-data" value="${e.nascimento || ''}" oninput="calcEst()"></div></div>
+    ${dicaRenda ? `<div class="sub" style="margin:2px 0 6px">📋 Formulário: renda ${esc(dicaRenda)}</div>` : ''}
+    <div class="rotulo" style="margin-top:4px">Comprador 1</div>
+    <div class="sim-grid">${num('e-renda', 'Renda bruta (R$)', renda1)}<div class="sim-campo"><label>Data de nascimento</label><input id="e-nasc" type="date" class="campo-data" value="${e.nascimento || ''}" oninput="calcEst()"></div></div>
+    <button class="link-btn" id="e-add2" onclick="mostrarComprador2(true)" ${e.renda2 ? 'style="display:none"' : ''}>+ Compor renda com outra pessoa</button>
+    <div id="e-c2" ${e.renda2 ? '' : 'style="display:none"'}>
+      <div class="rotulo" style="margin-top:4px">Comprador 2 <button class="link-btn" style="float:right;margin:0" onclick="mostrarComprador2(false)">remover</button></div>
+      <div class="sim-grid">${num('e-renda2', 'Renda bruta (R$)', e.renda2)}<div class="sim-campo"><label>Data de nascimento</label><input id="e-nasc2" type="date" class="campo-data" value="${e.nascimento2 || ''}" oninput="calcEst()"></div></div>
+    </div>
     <div class="sim-grid">
       <div class="sim-campo"><label>3 anos de FGTS?</label><select id="e-cot" class="campo-data" onchange="calcEst(true)"><option value="0">Não</option><option value="1" ${e.cotista ? 'selected' : ''}>Sim</option></select></div>
       <div class="sim-campo"><label>Sistema</label><select id="e-sis" class="campo-data" onchange="calcEst()"><option>PRICE</option><option ${e.sistema === 'SAC' ? 'selected' : ''}>SAC</option></select></div></div>
@@ -931,13 +956,23 @@ function abrirEstimativa(id) {
   calcEst();
 }
 
+function mostrarComprador2(on) {
+  $('e-c2').style.display = on ? '' : 'none'; $('e-add2').style.display = on ? 'none' : '';
+  if (!on) { $('e-renda2').value = ''; $('e-nasc2').value = ''; }
+  calcEst();
+}
+
+function idadeDe(nasc) { return nasc ? (Date.now() - new Date(nasc + 'T12:00:00').getTime()) / (365.2425 * 864e5) : null; }
+
 function lerEst() {
   const v = (id) => parseBRL($(id).value) || null;
   const i = (id) => { const n = parseInt($(id).value, 10); return isNaN(n) || n <= 0 ? null : n; };
   const jurosTxt = parseFloat(String($('e-juros').value).replace(/\./g, '').replace(',', '.'));
-  const nasc = $('e-nasc').value;
-  const idade = nasc ? (Date.now() - new Date(nasc + 'T12:00:00').getTime()) / (365.2425 * 864e5) : null;
-  return { renda: v('e-renda'), idade, nascimento: nasc || null, cotista: $('e-cot').value === '1', sistema: $('e-sis').value,
+  const nasc = $('e-nasc').value, nasc2 = $('e-nasc2').value;
+  const renda1 = v('e-renda'), renda2 = v('e-renda2');
+  const idades = [idadeDe(nasc), renda2 ? idadeDe(nasc2) : null].filter((x) => x);
+  const idade = idades.length ? Math.max(...idades) : null;   // prazo e seguro seguem o mais velho
+  return { renda: (renda1 || 0) + (renda2 || 0) || null, renda1, renda2, idade, nascimento: nasc || null, nascimento2: renda2 ? nasc2 || null : null, cotista: $('e-cot').value === '1', sistema: $('e-sis').value,
     valor: v('e-valor'), entrada: v('e-entrada'), prazo: i('e-prazo'), qtdPS: i('e-qps'),
     juros: isNaN(jurosTxt) || jurosTxt <= 0 ? null : jurosTxt, jurosManual: !isNaN(jurosTxt) && jurosTxt > 0, psConstrutora: v('e-psc') };
 }
@@ -951,9 +986,16 @@ function calcEst(mudouCotista) {
   if (!r.ok) { box.innerHTML = `<div class="d warn">${esc(r.msg || '')}</div>`; return; }
   if (!e.jurosManual) $('e-juros').placeholder = String(r.juros).replace('.', ',');
   $('e-prazo').placeholder = `máx. ${r.prazoMax}`;
-  const V = { cabe: ['✅ Cabe', 'ok'], ps: ['🟡 Cabe com pro soluto', 'ok'], apertado: ['⚠️ Apertado', 'warn'], nao: ['❌ Não cabe', 'warn'] }[r.veredito];
+  const V = { cabe: ['✅ Cabe', 'ok'], ps: ['🟡 Cabe com pro soluto', 'ok'], fluxo: ['⚠️ Não cabe no fluxo', 'warn'], nao: ['❌ Não cabe', 'warn'] }[r.veredito];
+  const Rnec = r.veredito === 'nao' && r.financ <= 0 ? null : rendaNecessaria(e);
+  const falta = Rnec > 0 && Rnec > e.renda ? Rnec - e.renda : 0;
   const linha = (a, b) => `<div style="display:flex;justify-content:space-between;font-size:14px;padding:3px 0"><span>${a}</span><b>${b}</b></div>`;
   box.innerHTML = `<div class="v" style="font-size:20px">${V[0]}</div>
+    ${Rnec === -1 ? `<div class="d warn" style="margin:4px 0 8px">Não cabe nem com ${brl(REGRAS_CAIXA.faixas[REGRAS_CAIXA.faixas.length - 1].ate)} de renda (teto do programa). Aumente a entrada ou as parcelas do pro soluto.</div>` : ''}
+    ${Rnec > 0 ? `<div style="margin:4px 0 8px;padding:8px 10px;border-radius:8px;background:${falta ? '#fdecea' : '#e9f6ee'};font-size:14px">
+      ${falta ? `Para caber, a renda familiar precisa chegar a <b>${brl(Rnec)}</b>: faltam <b>${brl(falta)}</b>${e.renda2 ? '' : ' (dá para compor com outra pessoa)'}.`
+              : `Renda mínima para este fluxo: <b>${brl(Rnec)}</b>.`}</div>` : ''}
+    ${e.renda2 ? linha('Renda familiar (composta)', brl(e.renda)) : ''}
     ${linha('Faixa', `${r.faixa} · ${String(r.juros).replace('.', ',')}% a.a.`)}
     ${linha('Subsídio estimado', brl(r.subsidio))}
     ${linha('Financiamento Caixa', brl(r.financ))}
@@ -970,7 +1012,7 @@ function calcEst(mudouCotista) {
 }
 
 function resumoEst(r) {
-  const V = { cabe: 'cabe', ps: 'cabe com pro soluto', apertado: 'apertado', nao: 'não cabe' }[r.veredito];
+  const V = { cabe: 'cabe', ps: 'cabe com pro soluto', fluxo: 'não cabe no fluxo', nao: 'não cabe' }[r.veredito];
   return `Faixa ${r.faixa}, ${V}${r.prosoluto ? ', pro soluto ' + brl(r.prosoluto) : ''}`;
 }
 
@@ -1020,7 +1062,7 @@ function textoEst(l, e, r) {
 
 function enviarEst() {
   const l = estLead; if (!l || !estAtual || !estAtual.r.ok) { toast('Complete a estimativa antes de enviar.'); return; }
-  if (estAtual.r.veredito === 'nao') { toast('Pelo resultado, o imóvel não cabe. Ajuste antes de enviar.'); return; }
+  if (['nao', 'fluxo'].includes(estAtual.r.veredito)) { toast('Pelo resultado, o imóvel não cabe. Ajuste antes de enviar.'); return; }
   const tel = digitosTel(l.telefone); if (!tel) { toast('Este lead não tem telefone.'); return; }
   location.href = `https://wa.me/${tel}?text=${encodeURIComponent(textoEst(l, estAtual.e, estAtual.r))}`;
 }
