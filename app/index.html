@@ -133,6 +133,7 @@
   .sim-total .d.ok { color: var(--novo); } .sim-total .d.warn { color: var(--perdido); }
   .link-btn { background: none; color: var(--green2); font-weight: 600; font-size: 14px; padding: 6px 0; text-decoration: underline; }
   .b-sim { background: #fbf5e6; color: #8a6418; border: 1px solid #ecd9a8 !important; }
+  .b-cx { background: #e8f0fb; color: #1d4f91; border-color: #c4d6ef !important; }
 
   .push-banner { display: flex; align-items: center; gap: 10px; background: #e6f2ec; border: 1px solid #bfdccd; border-radius: var(--radius); padding: 12px; margin: 4px 0 6px; font-size: 13px; }
   .push-banner div { flex: 1; } .push-banner span { color: var(--muted); }
@@ -232,7 +233,7 @@ const SUPABASE_KEY = 'sb_publishable_gt7rHR_3azIZ2E-0Ar3v_Q_x3g2cL9F';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const CAMPOS = 'id,nome,telefone,campanha,empreendimento,status,observacao,origem,created_at,ultimo_contato,tentativas,proximo_contato,' +
-  'valor,financiamento,sinal,entrada,qtd_mensais,valor_mensais,qtd_semestrais,valor_semestrais,qtd_anuais,valor_anuais,qtd_prosoluto,valor_prosoluto,comissao_pct,comissao_valor';
+  'valor,financiamento,sinal,entrada,qtd_mensais,valor_mensais,qtd_semestrais,valor_semestrais,qtd_anuais,valor_anuais,qtd_prosoluto,valor_prosoluto,comissao_pct,comissao_valor,estimativa_caixa';
 const ORDEM = ['novo', 'contatado', 'negociando', 'fechado', 'perdido', 'parceria'];
 const COR = { novo: 'var(--novo)', contatado: 'var(--contatado)', negociando: 'var(--negociando)', fechado: 'var(--fechado)', perdido: 'var(--perdido)', parceria: 'var(--parceria)' };
 const FECHADOS = ['fechado', 'perdido', 'parceria'];
@@ -530,7 +531,7 @@ function abrirFolha(id, aposContato) {
     ${l.status === 'parceria' ? `<button class="salvar" style="background:#e6f4f4;color:var(--parceria);margin:4px 0 8px" onclick="desfazerRepasse('${l.id}')">↩ Desfazer repasse${dadosRepasse(l).parceira ? ' · ' + esc(dadosRepasse(l).parceira) : ''}</button>` : ''}
     ${!aposContato ? `<div class="rotulo">Mover no funil</div>
       <div class="stchips">${ORDEM.map((st) => `<button class="${(l.status || 'novo') === st ? 'on' : ''}" style="${(l.status || 'novo') === st ? 'background:' + COR[st] : ''}" onclick="moverStatus('${l.id}','${st}')">${ROTULO[st]}</button>`).join('')}</div>
-      <div class="linha-acoes" style="margin-top:12px"><button class="b-sim" onclick="abrirSimulacao('${l.id}')">💰 Simulação${l.valor ? ' · ' + brl(l.valor) : ''}</button></div>` : ''}
+      <div class="linha-acoes" style="margin-top:12px"><button class="b-sim" onclick="abrirSimulacao('${l.id}')">💰 Simulação${l.valor ? ' · ' + brl(l.valor) : ''}</button><button class="b-sim b-cx" onclick="abrirEstimativa('${l.id}')">🏦 Estimativa Caixa${l.estimativa_caixa && l.estimativa_caixa.resultado ? ' · F' + l.estimativa_caixa.resultado.faixa : ''}</button></div>` : ''}
     <div class="rotulo">${aposContato ? 'Resultado' : 'Registrar atendimento'}</div>
     <div class="opcoes tres">${OPCOES.filter((o) => o.grupo === 'contato').map((o) => `<button class="${o.tent === Math.min(contatosFeitos(l) + 1, 3) ? 'sug' : ''}" data-k="${o.k}" onclick="escolher('${o.k}')">${o.t}<small>${o.d}</small></button>`).join('')}</div>
     <div class="opcoes" style="margin-top:8px">${OPCOES.filter((o) => o.grupo !== 'contato').map((o) => `<button data-k="${o.k}" onclick="escolher('${o.k}')">${o.t}<small>${o.d}</small></button>`).join('')}</div>
@@ -791,6 +792,234 @@ function enviarSim() {
   const tel = digitosTel(l.telefone);
   if (!tel) { toast('Este lead não tem telefone.'); return; }
   location.href = `https://wa.me/${tel}?text=${encodeURIComponent(textoSim(l, d))}`;
+}
+
+// ---------- estimativa Caixa (MCMV) ----------
+// Regras públicas: Res. CCFGTS 702/2012 (compilada, alterações 1132/2025 e 1148/2026), IN 48/2022 (compilada),
+// faixas MCMV 2026. Valores marcados como "aprox." são ajustáveis e devem ser calibrados com simulações reais.
+const REGRAS_CAIXA = {
+  versao: 'MCMV 2026 · v1 (dez/2026)',
+  faixas: [
+    { f: 1, ate: 3200, teto: 275000 },
+    { f: 2, ate: 5000, teto: 275000 },
+    { f: 3, ate: 9600, teto: 400000 },
+    { f: 4, ate: 13000, teto: 600000 },
+  ],
+  // juros a.a. (não cotista / cotista com 3 anos de FGTS) — aprox., editável na tela
+  juros: [
+    { ate: 2160, nc: 4.75, c: 4.25 }, { ate: 2850, nc: 5.0, c: 4.5 }, { ate: 3200, nc: 5.25, c: 4.75 },
+    { ate: 4000, nc: 6.0, c: 5.5 }, { ate: 5000, nc: 7.0, c: 6.5 },
+    { ate: 9600, nc: 8.16, c: 7.66 }, { ate: 13000, nc: 10.0, c: 10.0 },
+  ],
+  comprometimento: 0.30, cota: 0.80, prazoMax: 420, idadeLimite: 80.5,
+  subsidio: { rendaMax: 5000, Dmax: 50000, Dmin: 1900, RDmax: 1750, RDmin: 3700, teto: 55000, piso: 1500,
+              FDR: -0.68 /* GO */, Fpop: 1.49 /* capital metropolitana Centro-Oeste — aprox. */, limiteMun: 275000 },
+  mip: [[30, 0.00018], [40, 0.00024], [50, 0.00034], [55, 0.00045], [60, 0.00053], [65, 0.00075], [99, 0.001]], // aprox.
+  dfi: 0.00007, adm: 25, admIsentoAte: 2850,
+};
+
+function faixaMCMV(R) { return REGRAS_CAIXA.faixas.find((x) => R <= x.ate) || null; }
+function jurosPadrao(R, cotista) { const j = REGRAS_CAIXA.juros.find((x) => R <= x.ate); return j ? (cotista ? j.c : j.nc) : null; }
+function taxaMIP(idade) { return (REGRAS_CAIXA.mip.find(([a]) => idade <= a) || REGRAS_CAIXA.mip[REGRAS_CAIXA.mip.length - 1])[1]; }
+function prazoMaxIdade(idade) { return Math.max(0, Math.min(REGRAS_CAIXA.prazoMax, Math.floor((REGRAS_CAIXA.idadeLimite - idade) * 12))); }
+
+function subsidioMCMV(R, valor, jMes, area) {
+  const s = REGRAS_CAIXA.subsidio;
+  if (!R || R > s.rendaMax) return 0;
+  const r = Math.min(Math.max(R, s.RDmax), s.RDmin);
+  const b = (2 * s.Dmax * (s.Dmin / s.Dmax - 1)) / (s.RDmin - s.RDmax);
+  const a = -b / (2 * (s.RDmin - s.RDmax));
+  const Frenda = a * (r - s.RDmax) ** 2 + b * (r - s.RDmax) + s.Dmax;
+  const f420 = (1 + jMes) ** 420;
+  const Dfin = 0.25 * R * ((f420 - 1) / (f420 * jMes));
+  const VVI = Math.min(valor, 0.675 * s.limiteMun);
+  const lim = (x) => Math.max(-10, Math.min(10, x));
+  const FDfin = lim(10 - 40 * (Dfin / VVI - 0.5));
+  const FUH = area ? Math.max(0, Math.min(10, 10 * (area - 39) / (59 - 39))) : 0;
+  const soma = Math.min(30, lim(s.FDR) + FDfin + FUH);
+  let D = Frenda * (1 + soma / 100) * s.Fpop;
+  D = Math.min(D, s.teto, valor * 0.95);
+  return D >= s.piso ? Math.round(D) : 0;
+}
+
+function parcelaCaixa(PV, jMes, n, sistema, idade, valor, R) {
+  if (PV <= 0 || !n) return 0;
+  const seg = PV * taxaMIP(idade) + valor * REGRAS_CAIXA.dfi + (R > REGRAS_CAIXA.admIsentoAte ? REGRAS_CAIXA.adm : 0);
+  const amort = sistema === 'SAC' ? PV / n + PV * jMes : PV * jMes / (1 - (1 + jMes) ** -n);
+  return amort + seg;
+}
+
+function financMaxRenda(R, jMes, n, sistema, idade, valor) {
+  const L = R * REGRAS_CAIXA.comprometimento - valor * REGRAS_CAIXA.dfi - (R > REGRAS_CAIXA.admIsentoAte ? REGRAS_CAIXA.adm : 0);
+  if (L <= 0 || !n) return 0;
+  const k = sistema === 'SAC' ? 1 / n + jMes : jMes / (1 - (1 + jMes) ** -n);
+  return Math.max(0, L / (k + taxaMIP(idade)));
+}
+
+function calcularEstimativa(e) {
+  const r = { ok: false, avisos: [] };
+  const R = e.renda || 0, valor = e.valor || 0;
+  if (!R || !valor || !e.idade) { r.msg = 'Preencha renda, idade e valor do imóvel.'; return r; }
+  const fx = faixaMCMV(R);
+  if (!fx) { r.msg = `Renda acima de ${brl(13000)}: fora do Minha Casa Minha Vida.`; r.veredito = 'nao'; return r; }
+  r.faixa = fx.f;
+  if (valor > fx.teto) r.avisos.push(`Imóvel acima do teto da Faixa ${fx.f} em Goiânia (${brl(fx.teto)}).`);
+  r.juros = e.juros || jurosPadrao(R, e.cotista);
+  const jMes = r.juros / 100 / 12;
+  r.prazoMax = prazoMaxIdade(e.idade);
+  r.prazo = Math.min(e.prazo || r.prazoMax, r.prazoMax);
+  if (r.prazo < 60) { r.msg = 'Prazo possível pela idade é curto demais.'; r.veredito = 'nao'; return r; }
+  r.subsidio = subsidioMCMV(R, valor, jMes, e.area);
+  r.financMaxRenda = financMaxRenda(R, jMes, r.prazo, e.sistema, e.idade, valor);
+  r.financMax = Math.min(r.financMaxRenda, valor * REGRAS_CAIXA.cota);
+  const entrada = e.entrada || 0;
+  r.financ = Math.floor(Math.max(0, Math.min(r.financMax, valor - r.subsidio - entrada)));
+  r.parcela = parcelaCaixa(r.financ, jMes, r.prazo, e.sistema, e.idade, valor, R);
+  const ps = valor - r.subsidio - r.financ - entrada;
+  r.prosoluto = Math.max(0, Math.round(ps));
+  r.sobra = ps < 0 ? Math.round(-ps) : 0;
+  r.qtdPS = e.qtdPS || 0;
+  r.parcelaPS = r.prosoluto && r.qtdPS ? r.prosoluto / r.qtdPS : 0;
+  r.compromete = (r.parcela + r.parcelaPS) / R;
+  r.rendaMinima = r.parcela ? r.parcela / REGRAS_CAIXA.comprometimento : 0;
+  if (e.psConstrutora) r.difPS = Math.round(e.psConstrutora - r.prosoluto);
+  if (r.prosoluto && !r.qtdPS) r.avisos.push('Informe em quantas parcelas o pro soluto será pago.');
+  r.acimaLimite = r.compromete > REGRAS_CAIXA.comprometimento + 0.0001;
+  if (r.acimaLimite) r.avisos.push(`Somando o pro soluto, as parcelas comprometem ${(r.compromete * 100).toFixed(0)}% da renda (acima de 30%).`);
+  r.veredito = r.financ <= 0 || valor > fx.teto ? 'nao' : r.prosoluto ? 'ps' : 'cabe';
+  r.ok = true; return r;
+}
+
+function rendaDasRespostas(txt) {
+  const m = String(txt || '').match(/renda[^:·]*:\s*([^·\n]+)/i); if (!m) return null;
+  const s = m[1].toLowerCase();
+  const nums = [...s.matchAll(/(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)/g)].map((x) => parseFloat(x[1].replace(/\./g, '').replace(',', '.')));
+  if (!nums.length) return null;
+  let v = Math.max(...nums);
+  if (/mil/.test(s) && v < 100) v *= 1000;
+  return v >= 500 && v <= 50000 ? v : null;
+}
+
+let estLead = null;
+function abrirEstimativa(id) {
+  const l = leads.find((x) => x.id === id); if (!l) return;
+  estLead = l; simLead = l;
+  const vinhaDaFicha = folhaAberta() && folhaModo === 'lead';
+  const e = l.estimativa_caixa || {};
+  const renda = e.renda || rendaDasRespostas(partesObs(l.observacao).respostas);
+  const num = (idc, rot, v, extra = '') => `<div class="sim-campo"><label>${rot}</label><input id="${idc}" inputmode="decimal" placeholder="0,00" value="${fmtCampo(v)}" oninput="calcEst()" onblur="this.value=fmtCampo(parseBRL(this.value))" ${extra}></div>`;
+  const int = (idc, rot, v, ph) => `<div class="sim-campo"><label>${rot}</label><input id="${idc}" type="number" inputmode="numeric" min="0" placeholder="${ph || ''}" value="${v ?? ''}" oninput="calcEst()"></div>`;
+  $('folha').innerHTML = `
+    <h3>🏦 Estimativa Caixa · ${esc(primeiroNome(l.nome) || 'lead')}</h3>
+    <div class="sub">${esc(l.empreendimento || l.campanha || '')} · estimativa para triagem, não é a simulação oficial</div>
+    <div class="sim-grid">${num('e-renda', 'Renda bruta familiar (R$)', renda)}${int('e-idade', 'Idade do mais velho', e.idade, 'anos')}</div>
+    <div class="sim-grid">
+      <div class="sim-campo"><label>3 anos de FGTS?</label><select id="e-cot" class="campo-data" onchange="calcEst(true)"><option value="0">Não</option><option value="1" ${e.cotista ? 'selected' : ''}>Sim</option></select></div>
+      <div class="sim-campo"><label>Sistema</label><select id="e-sis" class="campo-data" onchange="calcEst()"><option>PRICE</option><option ${e.sistema === 'SAC' ? 'selected' : ''}>SAC</option></select></div></div>
+    <div class="sim-grid">${num('e-valor', 'Valor do imóvel (R$)', e.valor || l.valor)}${num('e-entrada', 'Entrada (R$)', e.entrada ?? l.entrada)}</div>
+    <div class="sim-grid">${int('e-prazo', 'Parcelas da Caixa', e.prazo, 'máx.')}${int('e-qps', 'Parcelas do pro soluto', e.qtdPS ?? l.qtd_prosoluto, 'qtd')}</div>
+    <div class="sim-grid">${num('e-juros', 'Juros a.a. (%)', e.jurosManual ? e.juros : null)}${num('e-psc', 'Pro soluto da construtora (opcional)', e.psConstrutora)}</div>
+    <div id="e-res" class="sim-total"></div>
+    <button class="salvar" onclick="salvarEst()">Salvar no lead</button>
+    <button class="salvar" style="background:#fbf5e6;color:#8a6418" onclick="usarNoFluxo()">Usar no fluxo da construtora</button>
+    <button class="salvar" style="background:var(--wa)" onclick="enviarEst()">Enviar ao cliente pelo WhatsApp</button>
+    <button class="salvar" style="background:var(--surface2);color:var(--muted)" onclick="voltarDaSim()">Voltar</button>`;
+  mostrarFolha();
+  if (vinhaDaFicha) history.pushState({ app: 'sim' }, '');
+  folhaModo = 'sim';
+  calcEst();
+}
+
+function lerEst() {
+  const v = (id) => parseBRL($(id).value) || null;
+  const i = (id) => { const n = parseInt($(id).value, 10); return isNaN(n) || n <= 0 ? null : n; };
+  const jurosTxt = parseFloat(String($('e-juros').value).replace(/\./g, '').replace(',', '.'));
+  return { renda: v('e-renda'), idade: i('e-idade'), cotista: $('e-cot').value === '1', sistema: $('e-sis').value,
+    valor: v('e-valor'), entrada: v('e-entrada'), prazo: i('e-prazo'), qtdPS: i('e-qps'),
+    juros: isNaN(jurosTxt) || jurosTxt <= 0 ? null : jurosTxt, jurosManual: !isNaN(jurosTxt) && jurosTxt > 0, psConstrutora: v('e-psc') };
+}
+
+let estAtual = null;
+function calcEst(mudouCotista) {
+  if (mudouCotista) $('e-juros').value = '';
+  const e = lerEst(), r = calcularEstimativa(e);
+  estAtual = { e, r };
+  const box = $('e-res');
+  if (!r.ok) { box.innerHTML = `<div class="d warn">${esc(r.msg || '')}</div>`; return; }
+  if (!e.jurosManual) $('e-juros').placeholder = String(r.juros).replace('.', ',');
+  $('e-prazo').placeholder = `máx. ${r.prazoMax}`;
+  const V = { cabe: ['✅ Cabe', 'ok'], ps: ['🟡 Cabe com pro soluto', 'ok'], apertado: ['⚠️ Apertado', 'warn'], nao: ['❌ Não cabe', 'warn'] }[r.veredito];
+  const linha = (a, b) => `<div style="display:flex;justify-content:space-between;font-size:14px;padding:3px 0"><span>${a}</span><b>${b}</b></div>`;
+  box.innerHTML = `<div class="v" style="font-size:20px">${V[0]}</div>
+    ${linha('Faixa', `${r.faixa} · ${String(r.juros).replace('.', ',')}% a.a.`)}
+    ${linha('Subsídio estimado', brl(r.subsidio))}
+    ${linha('Financiamento Caixa', brl(r.financ))}
+    ${linha(`1ª parcela Caixa (${e.sistema}, ${r.prazo}x)`, brl(r.parcela))}
+    ${linha('Pro soluto necessário', r.prosoluto ? brl(r.prosoluto) : '—')}
+    ${r.parcelaPS ? linha(`Parcela pro soluto (${r.qtdPS}x)`, brl(r.parcelaPS)) : ''}
+    ${r.sobra ? linha('Sobra (entrada maior que o necessário)', brl(r.sobra)) : ''}
+    ${linha('Parcela Caixa / renda', `${(r.parcela / e.renda * 100).toFixed(0)}%`)}
+    ${r.parcelaPS ? linha('Caixa + pro soluto / renda', `<span style="color:${r.acimaLimite ? 'var(--perdido)' : 'inherit'}">${(r.compromete * 100).toFixed(0)}%</span>`) : ''}
+    ${linha('Financiamento máximo pela renda', brl(r.financMaxRenda))}
+    ${r.difPS !== undefined ? `<div class="d ${Math.abs(r.difPS) < 1 ? 'ok' : 'warn'}">${Math.abs(r.difPS) < 1 ? '✓ Pro soluto bate com o da construtora' : r.difPS > 0 ? `Construtora pede ${brl(r.difPS)} a mais de pro soluto` : `Faltam ${brl(-r.difPS)} para fechar com o pro soluto da construtora`}</div>` : ''}
+    ${r.avisos.map((a) => `<div class="d warn">${esc(a)}</div>`).join('')}
+    <div style="font-size:11px;color:var(--muted);margin-top:6px">Estimativa ${REGRAS_CAIXA.versao}. Seguros e subsídio aproximados.</div>`;
+}
+
+function resumoEst(r) {
+  const V = { cabe: 'cabe', ps: 'cabe com pro soluto', apertado: 'apertado', nao: 'não cabe' }[r.veredito];
+  return `Faixa ${r.faixa}, ${V}${r.prosoluto ? ', pro soluto ' + brl(r.prosoluto) : ''}`;
+}
+
+async function salvarEst() {
+  const l = estLead; if (!l || !estAtual || !estAtual.r.ok) { toast('Complete a estimativa antes de salvar.'); return; }
+  const { e, r } = estAtual;
+  const dados = { ...e, juros: r.juros, prazo: r.prazo, resultado: { faixa: r.faixa, subsidio: r.subsidio, financ: r.financ, parcela: Math.round(r.parcela * 100) / 100,
+    prosoluto: r.prosoluto, parcelaPS: Math.round(r.parcelaPS * 100) / 100, compromete: Math.round(r.compromete * 1000) / 1000, veredito: r.veredito },
+    versao: REGRAS_CAIXA.versao, em: new Date().toISOString() };
+  const upd = { estimativa_caixa: dados,
+    observacao: (l.observacao ? l.observacao + '\n' : '') + `[${carimboAgora()} · ${usuario.nome || 'app'}] Estimativa Caixa: ${resumoEst(r)}` };
+  if (await atualizarLead(l, upd, 'Estimativa salva no lead.')) voltarDaSim();
+}
+
+function usarNoFluxo() {
+  const l = estLead; if (!l || !estAtual || !estAtual.r.ok) { toast('Complete a estimativa antes.'); return; }
+  const { e, r } = estAtual;
+  abrirSimulacao(l.id);
+  const set = (id, v) => { if (v) $(id).value = fmtCampo(v); };
+  set('s-valor', e.valor); set('s-financ', r.financ + r.subsidio); set('s-entrada', e.entrada);
+  if (r.prosoluto && r.qtdPS) { $('s-q-prosoluto').value = r.qtdPS; set('s-v-prosoluto', Math.round(r.parcelaPS * 100) / 100); }
+  calcSim();
+  toast('Financiamento preenchido com Caixa + subsídio. Confira e salve.', 4500);
+}
+
+function faixaTxt(v, pct = 0.1) {
+  const arred = (x) => (x >= 10000 ? Math.round(x / 1000) * 1000 : Math.round(x / 10) * 10);
+  const a = arred(v * (1 - pct)), b = arred(v * (1 + pct));
+  const f = (x) => x >= 10000 ? `${Math.round(x / 1000)} mil` : brl(x).replace(',00', '');
+  return v >= 10000 ? `R$ ${f(a)} a ${f(b)}` : `${f(a)} a ${f(b)}`;
+}
+
+function textoEst(l, e, r) {
+  const n = primeiroNome(l.nome);
+  const hoje = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const L = ['⚠️ *SIMULAÇÃO, NÃO É APROVAÇÃO DE CRÉDITO*', '',
+    `Olá${n ? ', ' + n : ''}! Fiz uma simulação inicial${l.empreendimento ? ' para o *' + l.empreendimento + '*' : ''}:`, '',
+    `• Enquadramento: *Faixa ${r.faixa}* do Minha Casa Minha Vida`];
+  if (r.subsidio) L.push(`• Subsídio estimado: ${faixaTxt(r.subsidio)}`);
+  L.push(`• Parcela estimada do financiamento: ${faixaTxt(r.parcela)} (${e.sistema === 'SAC' ? 'SAC, 1ª parcela' : 'Price'}, ${r.prazo} meses)`);
+  if (e.entrada) L.push(`• Entrada: ${brl(e.entrada)}`);
+  if (r.prosoluto) L.push(`• Parcelamento com a construtora: ${faixaTxt(r.prosoluto)}${r.qtdPS ? ` em ${r.qtdPS}x de ${faixaTxt(r.parcelaPS)}` : ''}`);
+  L.push('', 'Os valores definitivos só saem na análise da Caixa e podem mudar conforme a renda comprovada, a análise de crédito, a avaliação do imóvel e a idade dos compradores.',
+    '', `Simulação feita em ${hoje} com as regras do Minha Casa Minha Vida vigentes nesta data.`, '', 'Marlene Fontanella · Corretora de Imóveis');
+  return L.join('\n');
+}
+
+function enviarEst() {
+  const l = estLead; if (!l || !estAtual || !estAtual.r.ok) { toast('Complete a estimativa antes de enviar.'); return; }
+  if (estAtual.r.veredito === 'nao') { toast('Pelo resultado, o imóvel não cabe. Ajuste antes de enviar.'); return; }
+  const tel = digitosTel(l.telefone); if (!tel) { toast('Este lead não tem telefone.'); return; }
+  location.href = `https://wa.me/${tel}?text=${encodeURIComponent(textoEst(l, estAtual.e, estAtual.r))}`;
 }
 
 // ---------- notificação push ----------
