@@ -942,7 +942,9 @@ function abrirEstimativa(id) {
     <div class="sim-grid">
       <div class="sim-campo"><label>3 anos de FGTS?</label><select id="e-cot" class="campo-data" onchange="calcEst(true)"><option value="0">Não</option><option value="1" ${e.cotista ? 'selected' : ''}>Sim</option></select></div>
       <div class="sim-campo"><label>Sistema</label><select id="e-sis" class="campo-data" onchange="calcEst()"><option>PRICE</option><option ${e.sistema === 'SAC' ? 'selected' : ''}>SAC</option></select></div></div>
-    <div class="sim-grid">${num('e-valor', 'Valor do imóvel (R$)', e.valor || l.valor)}${num('e-entrada', 'Entrada (R$)', e.entrada ?? l.entrada)}</div>
+    ${num('e-valor', 'Valor do imóvel (R$)', e.valor || l.valor, 'oninput="calcEst(false, \'valor\')"').replace('oninput="calcEst()" ', '')}
+    <div class="sim-grid">${num('e-entrada', 'Entrada à vista (R$)', e.entrada ?? l.entrada).replace('oninput="calcEst()"', 'oninput="calcEst(false, \'rs\')"')}
+      <div class="sim-campo"><label>Entrada à vista (%)</label><input id="e-epct" inputmode="decimal" placeholder="0" oninput="calcEst(false, 'pct')"></div></div>
     <div class="sim-grid">${int('e-prazo', 'Parcelas da Caixa', e.prazo, 'máx.')}${int('e-qps', 'Parcelas do pro soluto', e.qtdPS ?? l.qtd_prosoluto, 'qtd')}</div>
     <div class="sim-grid">${num('e-juros', 'Juros a.a. (%)', e.jurosManual ? e.juros : null)}${num('e-psc', 'Pro soluto da construtora (opcional)', e.psConstrutora)}</div>
     <div id="e-res" class="sim-total"></div>
@@ -978,8 +980,23 @@ function lerEst() {
 }
 
 let estAtual = null;
-function calcEst(mudouCotista) {
+function pctTxt(x) { return (Math.round(x * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+function sincronizarEntrada(origem) {
+  const valor = parseBRL($('e-valor').value);
+  if (origem === 'pct') {
+    const p = parseFloat(String($('e-epct').value).replace(',', '.'));
+    if (valor && !isNaN(p)) $('e-entrada').value = fmtCampo(Math.round(valor * p) / 100);
+  } else if (origem === 'valor' && $('e-epct').value) {
+    sincronizarEntrada('pct'); return;
+  } else {
+    const ent = parseBRL($('e-entrada').value);
+    $('e-epct').value = valor && ent ? pctTxt(ent / valor * 100) : '';
+  }
+}
+
+function calcEst(mudouCotista, origemEntrada) {
   if (mudouCotista) $('e-juros').value = '';
+  sincronizarEntrada(origemEntrada);
   const e = lerEst(), r = calcularEstimativa(e);
   estAtual = { e, r };
   const box = $('e-res');
@@ -1000,7 +1017,9 @@ function calcEst(mudouCotista) {
     ${linha('Subsídio estimado', brl(r.subsidio))}
     ${linha('Financiamento Caixa', brl(r.financ))}
     ${linha(`1ª parcela Caixa (${e.sistema}, ${r.prazo}x)`, brl(r.parcela))}
-    ${linha('Pro soluto necessário', r.prosoluto ? brl(r.prosoluto) : '—')}
+    ${linha('Entrada total (Caixa não financia)', brl((e.entrada || 0) + r.prosoluto) + ` · ${pctTxt(((e.entrada || 0) + r.prosoluto) / e.valor * 100)}%`)}
+    ${linha('&nbsp;&nbsp;à vista', brl(e.entrada || 0))}
+    ${linha('&nbsp;&nbsp;parcelada com a construtora (pro soluto)', r.prosoluto ? brl(r.prosoluto) : '—')}
     ${r.parcelaPS ? linha(`Parcela pro soluto (${r.qtdPS}x)`, brl(r.parcelaPS)) : ''}
     ${r.sobra ? linha('Sobra (entrada maior que o necessário)', brl(r.sobra)) : ''}
     ${linha('Parcela Caixa / renda', `${(r.parcela / e.renda * 100).toFixed(0)}%`)}
