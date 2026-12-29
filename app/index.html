@@ -798,7 +798,7 @@ function enviarSim() {
 // Regras públicas: Res. CCFGTS 702/2012 (compilada, alterações 1132/2025 e 1148/2026), IN 48/2022 (compilada),
 // faixas MCMV 2026. Valores marcados como "aprox." são ajustáveis e devem ser calibrados com simulações reais.
 const REGRAS_CAIXA = {
-  versao: 'MCMV 2026 · v1 (dez/2026)',
+  versao: 'MCMV 2026 · v2 (calibrada 29/12/2026)',
   faixas: [
     { f: 1, ate: 3200, teto: 275000 },
     { f: 2, ate: 5000, teto: 275000 },
@@ -814,8 +814,9 @@ const REGRAS_CAIXA = {
   comprometimento: 0.30, cota: 0.80, prazoMax: 420, idadeLimite: 80.5,
   subsidio: { rendaMax: 5000, Dmax: 50000, Dmin: 1900, RDmax: 1750, RDmin: 3700, teto: 55000, piso: 1500,
               FDR: -0.68 /* GO */, Fpop: 1.49 /* capital metropolitana Centro-Oeste — aprox. */, limiteMun: 275000 },
-  mip: [[30, 0.00018], [40, 0.00024], [50, 0.00034], [55, 0.00045], [60, 0.00053], [65, 0.00075], [99, 0.001]], // aprox.
-  dfi: 0.00007, adm: 25, admIsentoAte: 2850,
+  // seguros (MIP+DFI) sobre o saldo financiado, por idade. 41-50 calibrado com simulação real (49 anos: 0,0448%/mês); demais faixas proporcionais (aprox.)
+  mip: [[30, 0.00024], [40, 0.00032], [50, 0.000448], [55, 0.00059], [60, 0.0007], [65, 0.00099], [99, 0.00132]],
+  dfi: 0, adm: 25, admIsentoAte: 2850,
 };
 
 function faixaMCMV(R) { return REGRAS_CAIXA.faixas.find((x) => R <= x.ate) || null; }
@@ -859,7 +860,7 @@ function financMaxRenda(R, jMes, n, sistema, idade, valor) {
 function calcularEstimativa(e) {
   const r = { ok: false, avisos: [] };
   const R = e.renda || 0, valor = e.valor || 0;
-  if (!R || !valor || !e.idade) { r.msg = 'Preencha renda, idade e valor do imóvel.'; return r; }
+  if (!R || !valor || !e.idade) { r.msg = 'Preencha renda, data de nascimento e valor do imóvel.'; return r; }
   const fx = faixaMCMV(R);
   if (!fx) { r.msg = `Renda acima de ${brl(13000)}: fora do Minha Casa Minha Vida.`; r.veredito = 'nao'; return r; }
   r.faixa = fx.f;
@@ -912,7 +913,7 @@ function abrirEstimativa(id) {
   $('folha').innerHTML = `
     <h3>🏦 Estimativa Caixa · ${esc(primeiroNome(l.nome) || 'lead')}</h3>
     <div class="sub">${esc(l.empreendimento || l.campanha || '')} · estimativa para triagem, não é a simulação oficial</div>
-    <div class="sim-grid">${num('e-renda', 'Renda bruta familiar (R$)', renda)}${int('e-idade', 'Idade do mais velho', e.idade, 'anos')}</div>
+    <div class="sim-grid">${num('e-renda', 'Renda bruta familiar (R$)', renda)}<div class="sim-campo"><label>Nascimento do mais velho</label><input id="e-nasc" type="date" class="campo-data" value="${e.nascimento || ''}" oninput="calcEst()"></div></div>
     <div class="sim-grid">
       <div class="sim-campo"><label>3 anos de FGTS?</label><select id="e-cot" class="campo-data" onchange="calcEst(true)"><option value="0">Não</option><option value="1" ${e.cotista ? 'selected' : ''}>Sim</option></select></div>
       <div class="sim-campo"><label>Sistema</label><select id="e-sis" class="campo-data" onchange="calcEst()"><option>PRICE</option><option ${e.sistema === 'SAC' ? 'selected' : ''}>SAC</option></select></div></div>
@@ -934,7 +935,9 @@ function lerEst() {
   const v = (id) => parseBRL($(id).value) || null;
   const i = (id) => { const n = parseInt($(id).value, 10); return isNaN(n) || n <= 0 ? null : n; };
   const jurosTxt = parseFloat(String($('e-juros').value).replace(/\./g, '').replace(',', '.'));
-  return { renda: v('e-renda'), idade: i('e-idade'), cotista: $('e-cot').value === '1', sistema: $('e-sis').value,
+  const nasc = $('e-nasc').value;
+  const idade = nasc ? (Date.now() - new Date(nasc + 'T12:00:00').getTime()) / (365.2425 * 864e5) : null;
+  return { renda: v('e-renda'), idade, nascimento: nasc || null, cotista: $('e-cot').value === '1', sistema: $('e-sis').value,
     valor: v('e-valor'), entrada: v('e-entrada'), prazo: i('e-prazo'), qtdPS: i('e-qps'),
     juros: isNaN(jurosTxt) || jurosTxt <= 0 ? null : jurosTxt, jurosManual: !isNaN(jurosTxt) && jurosTxt > 0, psConstrutora: v('e-psc') };
 }
